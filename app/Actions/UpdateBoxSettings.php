@@ -4,11 +4,10 @@ namespace App\Actions;
 
 use App\Models\Box;
 use App\Models\User;
+use App\Support\BoxLogo;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
-use RuntimeException;
 use Throwable;
 
 class UpdateBoxSettings
@@ -22,10 +21,7 @@ class UpdateBoxSettings
         $oldPath = null;
         try {
             if ($logo) {
-                $newPath = $logo->storePublicly('boxes/'.$actor->box_id, 'public');
-                if (! $newPath) {
-                    throw new RuntimeException('Não foi possível armazenar a logo. Tente novamente.');
-                }
+                $newPath = BoxLogo::store($actor->box_id, $logo);
             }
             DB::transaction(function () use ($actor, $data, $newPath, &$oldPath): void {
                 $box = Box::whereKey($actor->box_id)->lockForUpdate()->firstOrFail();
@@ -40,14 +36,10 @@ class UpdateBoxSettings
                 $administrator->update(['name' => $data['administrator_name']]);
             }, 3);
         } catch (Throwable $error) {
-            if ($newPath) {
-                Storage::disk('public')->delete($newPath);
-            }
+            BoxLogo::delete($actor->box_id, $newPath);
             throw $error;
         }
-        if ($oldPath && str_starts_with($oldPath, 'boxes/'.$actor->box_id.'/') && ! str_contains($oldPath, '..')) {
-            Storage::disk('public')->delete($oldPath);
-        }
+        BoxLogo::delete($actor->box_id, $oldPath);
         $actor->refresh();
     }
 }

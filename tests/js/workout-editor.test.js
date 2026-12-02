@@ -168,3 +168,11 @@ test('selection applies reviewed suggestions and requires confirmation to replac
     assert.deepEqual(applyReviewedLoads(existing, [prescription], () => true).entries, [prescription]);
     assert.equal(existing[0].rx, '20 / 16 kg');
 });
+
+test('review does not replace an explicit implement choice without confirmation', () => {
+    const existing = [{equipment: 'Dumbbell', movement: 'Dumbbell Snatch', implement: 'double'}];
+    const analyzed = [{...existing[0], implement: 'single', rx: '20 kg', source: 'explicit'}];
+    const declined = applyReviewedLoads(existing, analyzed, () => false);
+    assert.deepEqual(declined, {entries: existing, applied: 0, skipped: 1});
+    assert.deepEqual(applyReviewedLoads(existing, analyzed, () => true).entries, analyzed);
+});

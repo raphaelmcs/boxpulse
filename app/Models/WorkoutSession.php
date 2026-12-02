@@ -18,7 +18,7 @@ class WorkoutSession extends TenantModel
 
     protected function casts(): array
     {
-        return ['auto_advance' => 'boolean', 'version' => 'integer', 'workout_version' => 'integer', 'current_position' => 'integer', 'scheduled_for' => 'immutable_date', 'started_at' => 'immutable_datetime', 'finished_at' => 'immutable_datetime', 'controller_lease_expires_at' => 'immutable_datetime'];
+        return ['auto_advance' => 'boolean', 'tv_standby' => 'boolean', 'version' => 'integer', 'workout_version' => 'integer', 'current_position' => 'integer', 'scheduled_for' => 'immutable_date', 'started_at' => 'immutable_datetime', 'finished_at' => 'immutable_datetime', 'controller_lease_expires_at' => 'immutable_datetime'];
     }
 
     public function hasExecutionActivity(): bool

@@ -40,14 +40,14 @@ class WorkoutEditorV2Test extends TestCase
         $input = $this->workoutInput(status: 'draft');
         $workout = $this->createWorkoutFor($user, $input);
 
-        $this->actingAs($user)->get(route('workouts.create'))->assertOk()
-            ->assertSee('name="structure" value="full"', false)
-            ->assertSee('+ Adicionar Aquecimento / Warm-up')->assertSee('+ Adicionar Skill / Técnica')->assertSee('+ Adicionar WOD');
-        $simplified = $this->get(route('workouts.create', ['structure' => 'main']))->assertOk()
-            ->assertSee('name="structure" value="main"', false);
-        $this->assertMatchesRegularExpression('/data-workout-stage-controls\s+hidden/', $simplified->getContent());
+        foreach ([route('workouts.create') => 'full', route('workouts.create', ['structure' => 'main']) => 'main'] as $url => $structure) {
+            $form = $this->actingAs($user)->get($url)->assertOk()
+                ->assertSee('name="structure" value="'.$structure.'"', false)
+                ->assertSee('data-block-toggle="warmup"', false)->assertSee('data-block-toggle="skill"', false);
+            $this->assertMatchesRegularExpression('/data-block-toggle="workout"[^>]*\bchecked\b/', $form->getContent());
+        }
         $url = route('workouts.update', $workout);
-        $this->get(route('workouts.edit', $workout))->assertOk()->assertSee('Adicionar outras etapas');
+        $this->get(route('workouts.edit', $workout))->assertOk()->assertSee('data-block-toggle="warmup"', false);
         $full = $this->workoutInput(structure: 'full', status: 'draft');
         $input['structure'] = 'full';
         $input['blocks'] = [$full['blocks'][0], $input['blocks'][0]];
@@ -154,7 +154,7 @@ class WorkoutEditorV2Test extends TestCase
         foreach ([
             route('workouts.create'), route('workouts.edit', $workout), route('workouts.preview', $workout), route('coach.ready', $state['id']),
         ] as $url) {
-            $this->get($url)->assertOk()->assertSee('Visualizar na TV')->assertSee('<dialog class="presentation-check"', false)
+            $this->get($url)->assertOk()->assertSee('data-open-tv-preview', false)->assertSee('<dialog class="presentation-check"', false)
                 ->assertSee('data-preview-screen', false)->assertDontSee('data-capacity-resolution', false)
                 ->assertSee('data-preview-fullscreen', false)->assertSee('data-content-pages', false)
                 ->assertDontSee('data-session-app', false)->assertDontSee('data-session-command', false);

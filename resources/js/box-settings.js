@@ -19,6 +19,13 @@ function accent(hex) {
     return '#FFFFFF';
 }
 
+document.querySelectorAll('[data-box-settings] input[name="logo"], [data-registration-theme] input[name="logo"]').forEach(input => {
+    input.addEventListener('change', () => {
+        input.setCustomValidity(input.files[0]?.size > 2 * 1024 * 1024 ? 'A logo deve ter até 2 MB.' : '');
+        input.reportValidity();
+    });
+});
+
 const form = document.querySelector('[data-box-settings]');
 if (form) {
     const preview = form.querySelector('[data-identity-preview]');
@@ -49,7 +56,7 @@ if (form) {
         const file = event.target.files[0];
         const remove = form.querySelector('[data-logo-remove]');
         if (remove) remove.checked = false;
-        if (file) {
+        if (file && event.target.validity.valid) {
             objectUrl = URL.createObjectURL(file);
             logo.src = objectUrl;
             logo.hidden = false;
@@ -60,7 +67,9 @@ if (form) {
     });
     form.querySelector('[data-logo-remove]')?.addEventListener('change', (event) => {
         if (event.target.checked) {
-            form.querySelector('[data-logo-input]').value = '';
+            const input = form.querySelector('[data-logo-input]');
+            input.value = '';
+            input.setCustomValidity('');
             if (objectUrl) URL.revokeObjectURL(objectUrl);
             logo.hidden = true;
         } else {

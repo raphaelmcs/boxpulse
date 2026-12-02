@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\TimerSession;
 use App\Support\BoxTheme;
+use App\Support\BoxTvStandby;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Attributes\PreserveKeys;
 
@@ -12,13 +13,23 @@ class WorkoutSessionResource extends SessionPresentationResource
 {
     public function toArray(Request $request): array
     {
-        $box = $request->user()->box;
+        $box = $request->user()->box()->firstOrFail();
         $source = $this->workout;
         $enabled = $box->offersModality($source->training_modality_id);
+        $standbyTechnique = BoxTvStandby::technique($box);
 
         return [
             ...parent::toArray($request),
-            'box' => ['name' => $box->name, 'timezone' => $box->timezone, 'theme' => BoxTheme::variables($box), 'logo_url' => $box->logo_path ? route('box.logo', ['v' => hash('sha256', $box->logo_path)]) : null],
+            'box' => [
+                'name' => $box->name, 'timezone' => $box->timezone, 'theme' => BoxTheme::variables($box),
+                'logo_url' => $box->logo_path ? route('box.logo', ['v' => hash('sha256', $box->logo_path)]) : null,
+                'tv_standby' => (bool) $box->tv_standby,
+                'standby_technique' => $standbyTechnique ? [
+                    'id' => $standbyTechnique->id,
+                    'title' => $standbyTechnique->title,
+                    'text_style' => ['title' => $standbyTechnique->text_style['title'] ?? null],
+                ] : null,
+            ],
             'execution_started' => $this->hasExecutionActivity(),
             'source' => [
                 'version' => $source->content_version, 'session_version' => $this->workout_version,

@@ -33,11 +33,17 @@ class WorkoutController extends Controller
     {
         Gate::authorize('create', Workout::class);
         $data = $request->validate(['modality' => ['nullable', 'exists:training_modalities,slug'], 'structure' => ['nullable', 'in:full,main'], 'date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:2000-01-01', 'before_or_equal:2100-12-31']]);
-        $modalities = $request->user()->box->modalities()->orderBy('training_modalities.id');
-        $modality = isset($data['modality']) ? $modalities->where('slug', $data['modality'])->firstOrFail() : $modalities->firstOrFail();
-        $form = ['training_modality_id' => $modality->id, 'structure' => $data['structure'] ?? 'full', 'scheduled_for' => $data['date'] ?? now($request->user()->box->timezone)->toDateString(), 'status' => 'draft'];
+        $box = $request->user()->box;
+        $modalities = $box->modalities->sortBy('id')->values();
+        $modality = $modalities->firstWhere('slug', $data['modality'] ?? $modalities->first()?->slug);
+        abort_unless($modality, 404);
+        $oldModality = $request->old('training_modality_id');
+        if (is_scalar($oldModality)) {
+            $modality = $modalities->find($oldModality) ?? $modality;
+        }
+        $form = ['training_modality_id' => $modality->id, 'structure' => $data['structure'] ?? 'full', 'scheduled_for' => $data['date'] ?? now($box->timezone)->toDateString(), 'status' => 'draft'];
 
-        return view('workouts.form', ['box' => $request->user()->box, 'workout' => null, 'form' => $form, 'modality' => $modality]);
+        return view('workouts.form', ['box' => $box, 'workout' => null, 'form' => $form, 'modality' => $modality, 'modalities' => $modalities]);
     }
 
     public function store(WorkoutRequest $request, SaveWorkout $save): RedirectResponse|JsonResponse
@@ -54,8 +60,19 @@ class WorkoutController extends Controller
     {
         Gate::authorize('update', $workout);
         $workout->load('blocks.stations', 'modality');
+        $box = $request->user()->box;
+        $form = $definition->forEditing($workout);
+        $modality = TrainingModality::findOrFail($form['training_modality_id']);
+        $modalities = $box->modalities->sortBy('id')->values();
+        if (! $modalities->contains($modality)) {
+            $modalities->push($modality);
+        }
+        $oldModality = $request->old('training_modality_id');
+        if (is_scalar($oldModality)) {
+            $modality = $modalities->find($oldModality) ?? $modality;
+        }
 
-        return view('workouts.form', ['box' => $request->user()->box, 'workout' => $workout, 'form' => $definition->forEditing($workout), 'modality' => TrainingModality::findOrFail($workout->editor_draft['training_modality_id'] ?? $workout->training_modality_id)]);
+        return view('workouts.form', ['box' => $box, 'workout' => $workout, 'form' => $form, 'modality' => $modality, 'modalities' => $modalities]);
     }
 
     public function update(WorkoutRequest $request, Workout $workout, SaveWorkout $save): RedirectResponse|JsonResponse

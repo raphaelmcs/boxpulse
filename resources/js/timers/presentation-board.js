@@ -30,13 +30,21 @@ export class PresentationBoard {
         this.content = new AdaptiveContent(root, options);
         const fields = ['timer-format', 'round', 'phase-label', 'timer-digits', 'timer-state', 'current-station', 'progress',
             'progress-bar', 'duration-label', 'total-remaining', 'timer-options', 'block-label', 'block-format', 'block-round',
-            'block-title', 'session-stages'];
+            'block-title', 'wod-label', 'session-stages'];
         this.elements = Object.fromEntries(fields.map(name => [name, root.querySelector(`[data-${name}]`)]));
         this.loads = root.querySelector('[data-suggested-loads]');
     }
 
     showBlock(timer, label) {
-        const title = timer.title || blockLabels[timer.block_type];
+        const wodLabel = this.elements['wod-label'];
+        const wod = wodLabel && timer.block_type === 'workout';
+        const stageTitle = timer.title?.trim();
+        const title = wod && (!stageTitle || /^(workout principal|wod)$/i.test(stageTitle))
+            ? 'WOD' : timer.title || blockLabels[timer.block_type];
+        if (wodLabel) {
+            wodLabel.hidden = !wod || title === 'WOD';
+            this.root.dataset.blockType = timer.block_type;
+        }
         setText(this.elements['block-label'], blockLabels[timer.block_type]);
         setText(this.elements['block-title'], title);
         applyTextStyle(this.elements['block-title'], timer.text_style?.title);
@@ -51,6 +59,7 @@ export class PresentationBoard {
     }
 
     showStages(timers, position) {
+        if (!this.elements['session-stages']) return;
         const signature = JSON.stringify([position, ...timers.map(item => [item.block_type, item.state])]);
         if (this.stagesSignature === signature) return;
         this.stagesSignature = signature;

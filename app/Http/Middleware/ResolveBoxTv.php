@@ -29,7 +29,7 @@ class ResolveBoxTv
         }
 
         $digest = hash('sha256', $token);
-        $box = Box::query()->where('tv_access_hash', $digest)->first(['id', 'name', 'timezone', 'primary_color', 'secondary_color', 'logo_path', 'tv_access_hash']);
+        $box = Box::query()->where('tv_access_hash', $digest)->first(['id', 'name', 'timezone', 'primary_color', 'secondary_color', 'logo_path', 'tv_access_hash', 'tv_standby']);
         if (! $box || ! hash_equals($box->tv_access_hash, $digest)) {
             return response()->json([], 404);
         }

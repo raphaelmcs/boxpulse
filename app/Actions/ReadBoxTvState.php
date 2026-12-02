@@ -14,9 +14,10 @@ class ReadBoxTvState
     public function handle(CarbonImmutable $now): ?WorkoutSession
     {
         $session = DB::transaction(function (): ?WorkoutSession {
-            $latest = WorkoutSession::query()->whereNotNull('started_at')->latest('started_at')->latest('id')->first();
+            $latest = WorkoutSession::where('tv_standby', true)->first()
+                ?? WorkoutSession::query()->whereNotNull('started_at')->latest('started_at')->latest('id')->first();
 
-            return $latest?->status === 'active' ? $latest->load('timers') : $latest;
+            return ($latest?->status === 'active' || $latest?->tv_standby) ? $latest->load('timers') : $latest;
         }, 3);
         if ($session?->status !== 'active') {
             return $session;

@@ -2,6 +2,9 @@ import {setupPresentationChecks} from './timers/presentation-check.js';
 import {setupStationText} from './workout-text.js';
 import {setupWorkoutEditor, workoutJson} from './workout-editor.js';
 import {setupLoadLibrary} from './workout-loads.js';
+import {setupBoxStandbyControls} from './timers/box-standby-control.js';
+
+setupBoxStandbyControls(workoutJson);
 
 const hyroxStations = ['SkiErg', 'Sled Push', 'Sled Pull', 'Burpee Broad Jumps', 'Row', 'Farmers Carry', 'Sandbag Lunges', 'Wall Balls'];
 
@@ -11,13 +14,17 @@ if (libraryPanel && !document.querySelector('[data-workout-form]')) setupLoadLib
 
 function updateTimerFields(block) {
     const type = block.querySelector('[data-timer-type]').value;
-    block.querySelectorAll('[data-timer-for]').forEach((field) => {
-        const active = field.classList.contains('duration-minutes-field') && timerRegistry[type] ? timerRegistry[type].duration_allowed : field.dataset.timerFor.split(' ').includes(type);
+    const config = timerRegistry[type];
+    const timed = !['none', 'repetitions'].includes(type);
+    block.querySelector('[data-timer-advanced]').hidden = !timed;
+    block.querySelectorAll('[data-timer-setting], [data-timer-duration]').forEach(field => {
+        const setting = field.dataset.timerSetting;
+        const active = !setting ? config.duration_allowed : setting === 'preparation_seconds' ? timed : config.fields.includes(setting);
         field.hidden = !active;
-        field.querySelectorAll('input, select').forEach((input) => { input.disabled = !active; });
+        field.querySelectorAll('input, select').forEach(input => { input.disabled = !active; });
     });
-    const label = block.querySelector('[data-duration-label]');
-    if (label) label.textContent = type === 'for_time' ? 'Time cap (minutos, opcional)' : type === 'emom' ? 'Duração total (minutos)' : type === 'stopwatch' ? 'Tempo limite (minutos, opcional)' : 'Duração (minutos)';
+    const labels = {for_time: 'Limite de tempo (minutos, opcional)', emom: 'Duração total (minutos)', stopwatch: 'Limite de tempo (minutos, opcional)'};
+    block.querySelector('[data-duration-label]').textContent = labels[type] ?? 'Duração (minutos)';
 }
 
 function renumberStations(editor) {
@@ -54,28 +61,29 @@ function updateStages() {
         stage.disabled = !enabled;
         stage.hidden = !enabled;
         const index = enabled ? position++ : 100 + stageIndex;
-        if (enabled) stage.querySelector('[data-stage-position]').textContent = String(index + 1).padStart(2, '0');
         stage.querySelectorAll('[name]').forEach((input) => { input.name = input.name.replace(/^blocks\[\d+\]/, `blocks[${index}]`); });
     });
 }
-document.querySelector('[data-enable-full-workout]')?.addEventListener('click', event => {
-    const form = event.currentTarget.closest('[data-workout-form]');
-    form.querySelector('[data-workout-structure]').value = 'full';
-    document.querySelector('[data-workout-structure-label]').textContent = 'AULA COMPLETA';
-    form.querySelector('[data-full-workout-switch]').hidden = true;
-    const controls = form.querySelector('[data-workout-stage-controls]');
-    controls.hidden = false;
-    controls.querySelector('input').focus();
-    form.dispatchEvent(new CustomEvent('workout:change', {bubbles: true}));
-});
 document.querySelectorAll('[data-block-toggle]').forEach((toggle) => {
     toggle.addEventListener('change', () => {
         const stage = document.querySelector(`[data-stage="${toggle.dataset.blockToggle}"]`);
-        const hasContent = [...stage.querySelectorAll('textarea, input:not([type=hidden])')].some(input => {
-            if (input.name.includes('timer_settings')) return false;
-            return input.name.endsWith('[duration_extra_seconds]') ? Number(input.value) > 0 : Boolean(input.value.trim());
-        });
-        if (!toggle.checked && hasContent && !window.confirm('Remover esta etapa e salvar o rascunho? O conteúdo das outras etapas será preservado.')) { toggle.checked = true; return; }
+        const block = stage.querySelector('[data-block-editor]');
+        if (!toggle.checked) {
+            const hasContent = block.querySelector('[data-timer-type]').value !== 'none' || block.readWorkoutLoads().length > 0
+                || [...stage.querySelectorAll('textarea[name], input[name]:not([type=hidden])')].some(input => {
+                    if (input.name.includes('timer_settings')) return false;
+                    return input.name.endsWith('[duration_extra_seconds]') ? Number(input.value) > 0 : Boolean(input.value.trim());
+                });
+            if (hasContent && !window.confirm('Remover esta etapa do rascunho? Você pode reativá-la com o conteúdo atual enquanto esta página estiver aberta.')) {
+                toggle.checked = true;
+                return;
+            }
+        } else {
+            block.open = true;
+        }
+        if (toggle.dataset.blockToggle !== 'workout' || !toggle.checked) {
+            toggle.form.querySelector('[data-workout-structure]').value = 'full';
+        }
         updateStages();
         stage.dispatchEvent(new CustomEvent('workout:change', {bubbles: true, detail: {immediate: !toggle.checked}}));
     });
@@ -83,7 +91,11 @@ document.querySelectorAll('[data-block-toggle]').forEach((toggle) => {
 updateStages();
 
 document.querySelectorAll('[data-block-editor]').forEach((block) => {
-    block.querySelector('[data-timer-type]').addEventListener('change', () => updateTimerFields(block));
+    const timer = block.querySelector('[data-timer-type]');
+    timer.addEventListener('change', () => {
+        updateTimerFields(block);
+        if (timer.value === 'circuit') block.querySelector('[data-stations-editor]').open = true;
+    });
     updateTimerFields(block);
 });
 

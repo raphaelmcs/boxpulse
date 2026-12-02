@@ -118,7 +118,7 @@ A nova migration `2026_11_10_132606_create_workout_session_tables` adiciona work
 
 O polling padrão é 1000 ms, configurável por `BOXPULSE_POLL_INTERVAL_MS` (500–5000). O relógio visual usa performance.now(), não depende de uma requisição a cada segundo exibido. Somente o responsável ou um administrador da própria box controla; outros coaches podem acompanhar. Lease padrão de 6 s, renovado enquanto a aba controla; ao atualizar o painel, assuma o controle ou aguarde sua expiração.
 
-O link `public/storage` está configurado como link relativo para `../storage/app/public`, válido no host e no Sail. Em uma instalação nova, `vendor/bin/sail artisan storage:link` configura o link padrão se ainda não existir. As telas utilizam a rota autenticada `/box/logo`.
+As logos ficam em `storage/app/public/boxes/{box_id}`. As telas buscam as imagens em `/box/logo` com login ou em `/tv/logo` com a credencial da TV. Confira o [diagnóstico de upload e acesso na hospedagem](docs/production-hotfix.md#logo-da-box-após-a-homologação).
 
 Validação da Fase 3: suíte PHP e motor Node, além de Chrome real com upload, três blocos, pausa/reload, Full HD/1440p/4K sem overflow, paginação de conteúdo longo, fullscreen, áudio por gesto/mute, offline, takeover e comandos concorrentes (200/409, repetição idempotente 200). Não houve validação em hardware físico de TV/alto-falantes.
 

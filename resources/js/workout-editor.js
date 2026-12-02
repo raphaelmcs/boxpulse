@@ -63,6 +63,13 @@ export function setupWorkoutEditor(form) {
     const latest = form.querySelector('[data-save-latest]');
     const publication = form.querySelector('[data-save-publication]');
     const publish = form.querySelector('[data-editor-publish]');
+    const modality = form.querySelector('[data-editor-modality]');
+    modality.addEventListener('change', () => {
+        const option = modality.selectedOptions[0];
+        form.dataset.workoutModality = option.dataset.slug;
+        publish.hidden = option.dataset.available !== '1';
+        form.querySelectorAll('[data-hyrox-template]').forEach(button => { button.hidden = option.dataset.slug !== 'hyrox'; });
+    });
     const preview = form.querySelector('[data-editor-preview]');
     const initialVersion = Number(form.dataset.editorVersion);
     const schedule = document.querySelector('[data-workout-schedule]');
@@ -84,6 +91,7 @@ export function setupWorkoutEditor(form) {
         latest.hidden = state !== 'conflict' || !editUrl;
         if (editUrl) latest.href = editUrl;
         if (response) {
+            form.dataset.isPublished = response.published ? '1' : '0';
             if (!editUrl) window.history.replaceState(window.history.state, '', response.edit_url);
             editUrl = response.edit_url;
             form.action = response.update_url;
@@ -102,8 +110,8 @@ export function setupWorkoutEditor(form) {
         const labels = {
             pending: 'Alterações pendentes.',
             saving: 'Salvando…',
-            saved: mode === 'publish' ? 'Revisão publicada.' : 'Salvo automaticamente.',
-            failed: 'Falha ao salvar. As alterações continuam nesta aba.',
+            saved: mode === 'publish' ? 'Treino publicado.' : 'Rascunho salvo.',
+            failed: 'Erro ao salvar. As alterações continuam nesta aba.',
             conflict: 'Outra aba ou pessoa salvou uma revisão. As alterações continuam nesta aba.',
         };
         feedback.textContent = labels[state] + (state === 'failed' && error?.status === 422 ? ` ${error.message}` : '');
@@ -128,9 +136,21 @@ export function setupWorkoutEditor(form) {
     form.addEventListener('input', change);
     form.addEventListener('change', change);
     form.addEventListener('workout:change', event => editor.changed(event.detail?.immediate));
+    form.addEventListener('invalid', event => {
+        for (let parent = event.target.parentElement; parent && parent !== form; parent = parent.parentElement) {
+            if (parent.matches('details')) parent.open = true;
+        }
+    }, true);
     form.addEventListener('submit', event => {
         event.preventDefault();
         const mode = event.submitter?.value ?? 'draft';
+        if (mode === 'publish') {
+            if (publish.hidden || editor.failure?.status === 409) return;
+            const message = form.dataset.isPublished === '1'
+                ? 'Republicar e substituir a versão do treino na programação?'
+                : 'Publicar este treino na programação da box?';
+            if (!window.confirm(message)) return;
+        }
         if (mode === 'preview' && editor.failure?.status !== 409) {
             previewRequested = true;
             previewWindow = window.open('about:blank', '_blank');

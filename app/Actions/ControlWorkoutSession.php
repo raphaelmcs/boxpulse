@@ -2,9 +2,11 @@
 
 namespace App\Actions;
 
+use App\Models\Box;
 use App\Models\SessionCommand;
 use App\Models\User;
 use App\Models\WorkoutSession;
+use App\Support\BoxTvStandby;
 use App\Timers\SessionState;
 use App\Workouts\BoxModalities;
 use Carbon\CarbonImmutable;
@@ -26,7 +28,7 @@ class ControlWorkoutSession
             $locked = WorkoutSession::whereKey($session->id)->lockForUpdate()->firstOrFail();
             $now = CarbonImmutable::now('UTC');
             $this->state->synchronize($locked, $now);
-            if ($locked->status !== 'active') {
+            if ($locked->status !== 'active' && ! $locked->tv_standby) {
                 return $this->result($locked, 'Esta aula já foi encerrada.');
             }
             if ($locked->controller_client_id !== $client && $locked->controller_lease_expires_at?->greaterThan($now) && ! $takeover) {
@@ -51,7 +53,7 @@ class ControlWorkoutSession
         $hash = hash('sha256', json_encode([$actor->id, $data['client_id'], $data['action'], (int) $data['expected_version'], (bool) ($data['confirmation'] ?? false)], JSON_THROW_ON_ERROR));
 
         return DB::transaction(function () use ($actor, $session, $data, $hash): array {
-            BoxModalities::lock($actor);
+            $box = BoxModalities::lock($actor);
             $locked = WorkoutSession::whereKey($session->id)->lockForUpdate()->firstOrFail();
             $now = CarbonImmutable::now('UTC');
             $this->state->synchronize($locked, $now);
@@ -59,7 +61,8 @@ class ControlWorkoutSession
             if ($existing) {
                 return $this->result($locked, hash_equals($existing->request_hash, $hash) ? null : 'Identificador de comando já utilizado com outros dados.');
             }
-            if ($locked->status !== 'active') {
+            $action = $data['action'];
+            if ($locked->status !== 'active' && ! ($action === 'show_workout' && $locked->tv_standby)) {
                 return $this->result($locked, 'A aula já foi encerrada. Prepare uma nova sessão para recomeçar.');
             }
             if ($locked->controller_client_id !== $data['client_id'] || (int) $locked->controller_user_id !== $actor->id || ! $locked->controller_lease_expires_at?->greaterThan($now)) {
@@ -68,8 +71,12 @@ class ControlWorkoutSession
             if ($locked->version !== (int) $data['expected_version']) {
                 return $this->result($locked, 'O estado foi atualizado em outra operação. Confira a tela e tente novamente.');
             }
+            if (in_array($action, ['show_standby', 'show_workout'], true)) {
+                $this->changeTvDisplay($box, $locked, $action === 'show_standby');
+
+                return $this->recordCommand($actor, $locked, $data['command_id'], $action, $hash);
+            }
             $timer = $locked->timers()->where('position', $locked->current_position)->firstOrFail();
-            $action = $data['action'];
             if (in_array($action, ['start', 'resume', 'next', 'previous', 'complete_block'], true) && ! $locked->hasExecutionActivity() && ! $actor->box->offersModality($locked->workout->training_modality_id)) {
                 return $this->result($locked, 'Modalidade desativada. Reative-a antes de iniciar esta aula pendente.');
             }
@@ -123,19 +130,43 @@ class ControlWorkoutSession
             } else {
                 throw ValidationException::withMessages(['action' => 'Comando inválido.']);
             }
-            $locked->version++;
-            $locked->save();
-            $command = new SessionCommand;
-            $command->workout_session_id = $locked->id;
-            $command->command_id = $data['command_id'];
-            $command->action = $action;
-            $command->request_hash = $hash;
-            $command->result_version = $locked->version;
-            $command->save();
-            Log::info('workout_session.command', ['box_id' => $locked->box_id, 'session_id' => $locked->id, 'user_id' => $actor->id, 'action' => $action, 'version' => $locked->version]);
 
-            return $this->result($locked);
+            return $this->recordCommand($actor, $locked, $data['command_id'], $action, $hash);
         }, 3);
+    }
+
+    private function changeTvDisplay(Box $box, WorkoutSession $session, bool $showStandby): void
+    {
+        if ($showStandby || $box->tv_standby) {
+            BoxTvStandby::clearSession($box, $session->id);
+        }
+        if ($box->tv_standby) {
+            $box->tv_standby = false;
+            $box->save();
+        }
+
+        $session->tv_standby = $showStandby ? true : null;
+        if ($session->status !== 'active') {
+            $session->controller_lease_expires_at = null;
+        }
+    }
+
+    /** @return array{session: WorkoutSession, conflict: ?string} */
+    private function recordCommand(User $actor, WorkoutSession $session, string $commandId, string $action, string $hash): array
+    {
+        $session->version++;
+        $session->save();
+
+        $command = new SessionCommand;
+        $command->workout_session_id = $session->id;
+        $command->command_id = $commandId;
+        $command->action = $action;
+        $command->request_hash = $hash;
+        $command->result_version = $session->version;
+        $command->save();
+        Log::info('workout_session.command', ['box_id' => $session->box_id, 'session_id' => $session->id, 'user_id' => $actor->id, 'action' => $action, 'version' => $session->version]);
+
+        return $this->result($session);
     }
 
     private function requireState(string $state, array $allowed): void

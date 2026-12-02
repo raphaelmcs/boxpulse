@@ -6,6 +6,7 @@ use App\Http\Controllers\BoxLogoController;
 use App\Http\Controllers\BoxSettingsController;
 use App\Http\Controllers\BoxTvController;
 use App\Http\Controllers\BoxTvSettingsController;
+use App\Http\Controllers\BoxTvStandbyController;
 use App\Http\Controllers\ClassroomController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\LoadLibraryController;
@@ -44,6 +45,8 @@ Route::middleware(['auth', 'box'])->group(function (): void {
     Route::get('/workspace', WorkspaceController::class)->name('workspace');
     Route::get('/manage', DashboardController::class)->name('manage.dashboard');
     Route::get('/coach', [ClassroomController::class, 'index'])->name('coach.today');
+    Route::get('/coach/tv-standby', [BoxTvStandbyController::class, 'show'])->middleware('throttle:session-state')->name('coach.tv-standby.show');
+    Route::put('/coach/tv-standby', [BoxTvStandbyController::class, 'update'])->middleware('throttle:session-commands')->name('coach.tv-standby.update');
     Route::get('/coach/workouts/{workout}/sessions', [ClassroomController::class, 'history'])->name('coach.history');
     Route::post('/coach/workouts/{workout}/prepare', [ClassroomController::class, 'prepare'])->name('coach.prepare');
     Route::get('/coach/sessions/{session}/ready', [ClassroomController::class, 'ready'])->name('coach.ready');

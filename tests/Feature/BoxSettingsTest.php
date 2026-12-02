@@ -29,7 +29,9 @@ class BoxSettingsTest extends TestCase
     {
         Storage::fake('public');
         $user = User::factory()->create();
-        $this->actingAs($user)->put(route('box.settings.update'), [...$this->input(), 'logo' => $this->logo()])->assertSessionHasNoErrors();
+        $this->actingAs($user)->put(route('box.settings.update'), [...$this->input(), 'logo' => $this->logo()])
+            ->assertSessionHasNoErrors()->assertSessionHas('success', 'Logo salva e configurações atualizadas.');
+        $this->get(route('box.settings'))->assertOk()->assertSee('Logo salva e configurações atualizadas.');
         $first = $user->box()->first()->logo_path;
         $this->assertStringStartsWith("boxes/{$user->box_id}/", $first);
         Storage::disk('public')->assertExists($first);
@@ -39,10 +41,46 @@ class BoxSettingsTest extends TestCase
         Storage::disk('public')->assertMissing($first);
         Storage::disk('public')->assertExists($second);
         $this->get(route('box.logo'))->assertOk();
-        $this->put(route('box.settings.update'), [...$this->input(), 'remove_logo' => 1])->assertSessionHasNoErrors();
+        $this->put(route('box.settings.update'), [...$this->input(), 'remove_logo' => 1])
+            ->assertSessionHasNoErrors()->assertSessionHas('success', 'Logo removida e configurações atualizadas.');
         Storage::disk('public')->assertMissing($second);
         $this->assertNull($user->box()->first()->logo_path);
         $this->assertSame([], Storage::disk('public')->allFiles());
+    }
+
+    public function test_storage_failure_returns_a_logo_error_and_does_not_save_settings(): void
+    {
+        $disk = Storage::fake('public');
+        $user = User::factory()->create();
+        $disk->put("boxes/{$user->box_id}", 'Arquivo no lugar do diretório');
+
+        $this->actingAs($user)->withSession(['_previous' => ['url' => route('dashboard')]])
+            ->put(route('box.settings.update'), [...$this->input(), 'logo' => $this->logo()])
+            ->assertRedirect(route('box.settings'))->assertSessionHasErrors(['logo' => 'Não foi possível gravar a logo. Tente novamente.']);
+        $this->assertDatabaseHas('boxes', ['id' => $user->box_id, 'name' => $user->box->name, 'logo_path' => null]);
+    }
+
+    public function test_invalid_logo_returns_to_settings_when_the_browser_omits_the_referrer(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user)->withSession(['_previous' => ['url' => route('dashboard')]])
+            ->put(route('box.settings.update'), [...$this->input(), 'logo' => UploadedFile::fake()->create('logo.svg', mimeType: 'image/svg+xml')])
+            ->assertRedirect(route('box.settings'))
+            ->assertSessionHasErrors(['logo' => 'Envie uma imagem PNG, JPG ou WebP.']);
+    }
+
+    public function test_removal_preserves_a_foreign_file_even_if_its_path_was_saved_on_the_box(): void
+    {
+        $disk = Storage::fake('public');
+        $user = User::factory()->create();
+        $foreign = User::factory()->create();
+        $path = "boxes/{$foreign->box_id}/logo.png";
+        $disk->put($path, $this->logo()->get());
+        $user->box->update(['logo_path' => $path]);
+
+        $this->actingAs($user)->get(route('box.logo'))->assertNotFound();
+        $this->put(route('box.settings.update'), [...$this->input(), 'remove_logo' => 1])->assertSessionHasNoErrors();
+        $disk->assertExists($path);
     }
 
     public function test_colors_and_identity_persist_on_refresh_dashboard_workout_and_preview(): void

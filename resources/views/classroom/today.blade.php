@@ -4,7 +4,13 @@
 @section('content')
 <x-sessions.navigation />
 <x-box-identity :box="$box" :today="$today" :clock="true" heading="Escolha o treino. Prepare a apresentação. Comece no seu ritmo." kicker="MODO AULA / SUA EQUIPE EM MOVIMENTO" />
-<div class="section-heading"><h2>Aulas de hoje</h2><a class="text-link" href="{{ route('coach.today', ['modality' => $filter]) }}">Atualizar lista ↻</a></div>
+<div class="section-heading">
+    <h2>Aulas de hoje</h2>
+    <div class="button-row">
+        <x-sessions.box-standby-control :active="$tvStandby" />
+        <a class="text-link" href="{{ route('coach.today', ['modality' => $filter]) }}">Atualizar lista ↻</a>
+    </div>
+</div>
 @if($modalities->count() > 1)<nav class="classroom-filters" aria-label="Filtrar aulas por modalidade"><a href="{{ route('coach.today') }}" @class(['is-active' => ! $filter]) @if(! $filter) aria-current="page" @endif>Todas</a>@foreach($modalities as $modality)<a href="{{ route('coach.today', ['modality' => $modality->slug]) }}" @class(['is-active' => $filter === $modality->slug]) @if($filter === $modality->slug) aria-current="page" @endif>{{ $modality->name }}</a>@endforeach</nav>@endif
 <p class="notice" data-day-changed hidden>O dia mudou. Atualize a lista para ver as aulas de hoje.</p>
 <div class="classroom-cards">

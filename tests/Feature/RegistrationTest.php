@@ -8,7 +8,9 @@ use App\Models\TrainingModality;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class RegistrationTest extends TestCase
@@ -33,6 +35,25 @@ class RegistrationTest extends TestCase
         $this->assertSame('Box Horizonte', $user->box->name);
         $this->assertDatabaseCount('boxes', 1);
         $this->assertDatabaseCount('users', 1);
+    }
+
+    public function test_registration_validates_logo_and_confirms_a_successful_upload(): void
+    {
+        Storage::fake('public');
+        $form = route('register');
+        $this->get($form)->assertOk()->assertSee('multipart/form-data', false);
+        $this->from($form)->post(route('register.store'), $this->registration([
+            'logo' => UploadedFile::fake()->create('logo.svg', mimeType: 'image/svg+xml'),
+        ]))->assertRedirect($form)->assertSessionHasErrors(['logo' => 'Envie uma imagem PNG, JPG ou WebP.']);
+        $this->assertDatabaseCount('boxes', 0);
+
+        $this->post(route('register.store'), $this->registration([
+            'logo' => UploadedFile::fake()->image('logo.png'),
+        ]))->assertRedirect(route('workspace'))->assertSessionHas('success', 'Box cadastrada e logo salva.');
+        $box = Box::firstOrFail();
+        Storage::disk('public')->assertExists($box->logo_path);
+        $this->get(route('workspace'))->assertOk()->assertSee('Box cadastrada e logo salva.')->assertSee(route('box.logo'), false);
+        $this->get(route('box.logo'))->assertOk()->assertHeader('Content-Type', 'image/png');
     }
 
     public function test_username_is_normalized_before_storage_and_uniqueness_validation(): void

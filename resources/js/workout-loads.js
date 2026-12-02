@@ -76,7 +76,7 @@ export function applyReviewedLoads(entries, suggestions, mayReplace) {
         if (!hasLoads(suggestion)) continue;
         const matching = result.findIndex(entry => key(entry.equipment) === key(suggestion.equipment) && key(entry.movement) === key(suggestion.movement));
         const position = matching >= 0 ? matching : result.findIndex(entry => key(entry.equipment) === key(suggestion.equipment) && !entry.movement && !hasLoads(entry));
-        if (position >= 0 && hasLoads(result[position]) && !mayReplace(result[position], suggestion)) {
+        if (position >= 0 && (hasLoads(result[position]) || result[position].implement) && !mayReplace(result[position], suggestion)) {
             skipped++;
             continue;
         }
@@ -323,7 +323,7 @@ function setupBlockLoads(editor, form, library, request) {
 
     function implementChoice(value) {
         const select = document.createElement('select');
-        select.append(new Option('Não informado', ''), ...Object.entries(implementsLabels).map(([id, label]) => new Option(label, id)));
+        select.append(new Option('Escolha, se aplicável', ''), ...Object.entries(implementsLabels).map(([id, label]) => new Option(label, id)));
         select.value = value ?? '';
         return select;
     }
@@ -341,7 +341,13 @@ function setupBlockLoads(editor, form, library, request) {
         movements.id = `load-movements-${++movementListId}`;
         movement.setAttribute('list', movements.id);
         labels.append(namedField('Equipamento', equipment), namedField('Movimento (opcional)', movement),
-            namedField('Unidade para números isolados', unit), namedField('Implemento e unidade da carga', implement), movements);
+            namedField('Unidade para números isolados', unit), namedField('Como ler o peso', implement), movements);
+        const heading = element('strong');
+        const showHeading = () => { heading.textContent = [entry.equipment, entry.movement].filter(Boolean).join(' · ') || 'Nova referência'; };
+        const advanced = element('details', '', 'editor-options');
+        advanced.open = !entry.equipment;
+        const optionsBody = element('div', '', 'editor-options-body');
+        advanced.append(element('summary', 'Equipamento, unidades e presets'), optionsBody);
         const source = element('p', '', 'input-hint');
         const showSource = () => { source.textContent = [SOURCES[entry.source] || SOURCES.manual, entry.reference].filter(Boolean).join(' · '); };
         const options = document.createElement('select');
@@ -359,7 +365,7 @@ function setupBlockLoads(editor, form, library, request) {
             ? preset.key === entry.preset_key : (preset.reference || presetName(preset)) === entry.reference);
         const presetControls = element('div', '', 'button-row');
         const genericControls = element('div', '', 'button-row');
-        genericControls.append(namedField('Fallback manual', genericOptions), applyGeneric);
+        genericControls.append(namedField('Preset genérico', genericOptions), applyGeneric);
         const toggleActions = () => {
             apply.disabled = !options.value;
             applyGeneric.disabled = !genericOptions.value;
@@ -399,6 +405,7 @@ function setupBlockLoads(editor, form, library, request) {
         const update = (field, value) => {
             entry[field] = value;
             entry.source = 'manual';
+            showHeading();
             showSource();
             notify();
         };
@@ -411,14 +418,19 @@ function setupBlockLoads(editor, form, library, request) {
                 library.load().then(filterPresets).catch(() => { feedback.textContent = 'Falha ao carregar os presets. Você pode preencher os valores manualmente.'; });
             });
         }
-        presetControls.append(namedField('Presets disponíveis', options), apply, restore, button('Remover referência', () => {
+        presetControls.append(namedField('Presets disponíveis', options), apply, restore);
+        optionsBody.append(labels, presetControls, genericControls, source);
+        const remove = button('Remover referência', () => {
             if (hasLoads(entry) && !window.confirm('Remover esta referência de carga?')) return;
             entries = entries.filter(item => item !== entry);
             renderEntries();
             notify();
-        }));
-        row.append(labels, presetControls, genericControls, fieldsForLevels(entry, update), source);
+        });
+        const header = element('header', '', 'load-entry-heading');
+        header.append(heading, remove);
+        row.append(header, fieldsForLevels(entry, update), advanced);
         filterPresets();
+        showHeading();
         showSource();
         return row;
     }
@@ -430,7 +442,7 @@ function setupBlockLoads(editor, form, library, request) {
         }
         entries.push({equipment: name === 'Outros' ? '' : name, source: 'manual'});
         renderEntries();
-        listing.lastElementChild.querySelector('input').focus();
+        listing.lastElementChild.querySelector(name === 'Outros' ? 'details input' : 'input').focus();
         notify();
         library.load().catch(() => { feedback.textContent = 'Falha ao carregar os presets. O equipamento pode ser preenchido manualmente.'; });
     }
@@ -451,8 +463,8 @@ function setupBlockLoads(editor, form, library, request) {
             heading.className = 'checkbox-label';
             const fieldNames = {title: 'Título', description: 'Descrição', notes: 'Observações', station: 'Estação'};
             const snippet = element('p', `${fieldNames[item.field]} ${item.line}: ${item.text}`, 'input-hint');
-            const existing = entries.find(entry => entry.source === 'manual' && hasLoads(entry)
-                && key(entry.movement) === key(item.movement) && key(entry.equipment) === key(item.equipment));
+            const matching = entries.find(entry => key(entry.movement) === key(item.movement) && key(entry.equipment) === key(item.equipment));
+            const existing = matching?.source === 'manual' && hasLoads(matching) ? matching : null;
             const origin = element('p', [
                 item.equipment, item.variation, library.state.contexts[item.context] ?? ({technique:'Técnica', strength:'Força', conditioning:'Condicionamento'})[item.context],
                 item.explicit ? `Carga prescrita: ${item.explicit.female == null ? `${item.explicit.male} ${item.explicit.unit}` : `${item.explicit.male} / ${item.explicit.female} ${item.explicit.unit}`}` : null,
@@ -465,26 +477,29 @@ function setupBlockLoads(editor, form, library, request) {
             if (item.explicit) select.append(new Option('Usar a carga do texto no campo RX', 'explicit'));
             item.presets.forEach((preset, index) => select.append(new Option(`${presetName(preset)} · ${summarize(presetValues(preset))}`, String(index))));
             const values = element('div');
-            const empty = () => ({equipment: item.equipment, movement: item.movement, source: 'manual', implement: item.implement});
-            const change = {check, entry: empty(), edited: false};
+            const empty = implement => ({equipment: item.equipment, movement: item.movement, source: 'manual', implement});
+            const changesImplement = ['Dumbbell', 'Kettlebell'].includes(item.equipment);
+            const change = {check, entry: empty(matching?.implement ?? item.implement), edited: false, changesImplement};
             changes.push(change);
             function draw() {
                 const implement = implementChoice(change.entry.implement);
                 implement.addEventListener('change', () => { change.entry.implement = implement.value || null; change.edited = true; });
-                values.replaceChildren(fieldsForLevels(change.entry, (level, value) => {
+                const levels = fieldsForLevels(change.entry, (level, value) => {
                     change.entry[level] = value;
                     change.entry.source = 'manual';
                     change.edited = true;
-                }), namedField('Implemento e unidade da carga', implement));
+                });
+                values.replaceChildren(levels);
+                if (changesImplement || change.entry.implement) values.append(namedField('Como ler o peso', implement));
             }
             function applyChoice() {
                 select.dataset.previous = select.value;
                 change.choice = select.value;
                 const preset = item.presets[Number(select.value)];
-                change.entry = empty();
+                change.entry = empty(change.entry.implement);
                 change.edited = false;
                 if (select.value === 'current') {
-                    change.entry = {...existing};
+                    change.entry = {...existing, implement: change.entry.implement};
                 } else if (select.value === 'explicit') {
                     const {male, female, unit} = item.explicit;
                     Object.assign(change.entry, {rx: female == null ? `${male} ${unit}` : `${male} / ${female} ${unit}`, source: 'explicit', unit, reference: `${fieldNames[item.field]} ${item.line} · carga informada`});
@@ -510,6 +525,10 @@ function setupBlockLoads(editor, form, library, request) {
         });
         const apply = button('Aplicar sugestões selecionadas', () => {
             const checked = changes.filter(item => item.check.checked && hasLoads(item.entry));
+            if (checked.some(item => item.changesImplement && !item.entry.implement)) {
+                feedback.textContent = 'Escolha como ler o peso das cargas selecionadas de halteres ou kettlebells.';
+                return;
+            }
             const selected = checked.filter(item => item.choice !== 'current' || item.edited).map(item => item.entry);
             if (!selected.length) {
                 feedback.textContent = checked.length ? 'Os valores manuais foram preservados.' : 'Selecione ao menos um item com valores preenchidos.';
@@ -542,6 +561,7 @@ function setupBlockLoads(editor, form, library, request) {
     };
     editor.addEventListener('input', event => { if (!root.contains(event.target)) invalidateReview(); });
     editor.addEventListener('workout:change', invalidateReview);
+    form.querySelector('[data-editor-modality]').addEventListener('change', () => queueMicrotask(invalidateReview));
     analyze.addEventListener('click', async () => {
         analyze.disabled = true;
         review.hidden = true;

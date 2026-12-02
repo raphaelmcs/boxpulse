@@ -1,7 +1,11 @@
 @props(['box' => null, 'title' => '', 'modality' => '', 'session' => null, 'publicTv' => false])
 @php($preview = $session === null && ! $publicTv)
-<div {{ $attributes->class(['session-app', 'tv-shell']) }}>
+@php($standby = $session && ($session->tv_standby || $box?->tv_standby))
+<div {{ $attributes->class(['session-app', 'tv-shell']) }} @if($standby) data-tv-standby="true" @endif>
     <div class="tv-frame">
+        @unless($preview)
+            <x-sessions.standby :box="$box" :active="$standby" />
+        @endunless
         <header class="tv-header">
             <div class="tv-box">
                 <img class="tv-logo" data-live-logo @if($box?->logo_path) src="{{ route('box.logo') }}" @else hidden @endif alt="Logo da box">
@@ -19,7 +23,7 @@
                 <h2 role="status">Aula encerrada</h2>
             </section>
         @endif
-        <x-sessions.board :session="$session" :preview="$preview" :show-full-text="! $publicTv" />
+        <x-sessions.board :session="$session" :preview="$preview" :show-full-text="false" :audience="true" />
         <footer class="tv-footer">
             <span class="tv-wordmark">BOX<span>PULSE</span></span>
             @if($preview)

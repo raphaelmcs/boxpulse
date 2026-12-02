@@ -5,6 +5,9 @@
 
     RewriteEngine On
 
+    # Box logos are served through tenant-authorized routes.
+    RewriteRule ^storage/boxes(?:/|$) - [F,NC]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
