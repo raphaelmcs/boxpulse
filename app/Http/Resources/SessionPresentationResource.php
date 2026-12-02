@@ -17,6 +17,7 @@ class SessionPresentationResource extends JsonResource
             'title' => $this->title,
             'modality_name' => $this->modality_name,
             'status' => $this->status,
+            'tv_standby' => (bool) $this->tv_standby,
             'current_position' => $this->current_position,
             'version' => $this->version,
             'timers' => $this->timers->map($this->timerArray(...))->values()->all(),

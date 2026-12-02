@@ -2,19 +2,22 @@
 
 ## Edição e publicação
 
+- Escolha data, modalidade e etapas. O cadastro começa com WOD e sem cronômetro. Escreva o conteúdo primeiro e escolha o cronômetro para mostrar os parâmetros do formato. **Ajustes do cronômetro**, **Estações** e **Título e observações** expandem conforme necessário.
+- Abra **Cargas sugeridas** para identificar movimentos no texto ou adicionar referências manualmente. A revisão mostra os valores encontrados e a interpretação do peso. **Equipamento, unidades e presets** reúne os ajustes de cada referência.
+
 - Use **Formatar título** ou **Formatar exercício** para editar peso e cor. Em descrições e observações, selecione a linha no texto ou no controle **Linha**. A opção **Subtítulo** aplica um destaque e agrupa a linha com a instrução seguinte do mesmo parágrafo na TV.
 - As setas movem a linha e sua formatação. Use **Inserir abaixo** ou **Remover linha** para reorganizar. As estações mantêm formatação no nome e nas instruções durante a reordenação.
 - As cores rápidas incluem a primária e a secundária da box. A escolha grava o hexadecimal vigente, inclusive nos snapshots. A cor exibida pode ser clareada para manter contraste de pelo menos 4,5:1 no fundo escuro usado como referência. **Restaurar padrão** limpa somente o estilo selecionado.
-- **Visualizar na TV** abre um modal com as etapas preenchidas e o conteúdo atual do formulário. **Salvar e pré-visualizar** abre a revisão persistida em outra aba.
-- O autosave espera **1 segundo** após a última alteração. A remoção confirmada de uma etapa solicita gravação imediata. **Salvar** envia o rascunho pendente sem esperar o debounce. O editor indica alterações pendentes, gravação, confirmação, falhas e conflitos.
+- **Prévia da TV** abre um modal com as etapas preenchidas e o conteúdo atual do formulário. Em **Mais ações**, **Salvar e pré-visualizar** abre a revisão persistida em outra aba.
+- O autosave espera **1 segundo** após a última alteração. A remoção confirmada de uma etapa solicita gravação imediata. Enquanto o formulário estiver aberto, é possível reativar a etapa com seu conteúdo. **Salvar rascunho** envia as edições pendentes imediatamente. **Publicar treino** e **Republicar treino** pedem confirmação.
 - A aba envia uma gravação por vez e mantém os campos editáveis. Cada envio registra versão esperada e UUID. Se a rede falhar, **Tentar novamente** reenvia a operação original e, depois da confirmação, salva as alterações mais recentes. Se houver conflito HTTP 409, a aba mantém seus campos e oferece abrir a revisão mais recente e baixar as alterações em JSON para consulta. A saída é sinalizada enquanto há alterações sem confirmação.
 - Quando o treino está publicado, as edições vão para `workouts.editor_draft`. A programação, a preparação e as cópias continuam usando a revisão aprovada. O coach revisa e escolhe **Republicar treino**. A publicação valida o rascunho e aplica a revisão em transação. **Retornar a rascunho** retira o treino da programação e mantém a revisão de trabalho.
 
 ## Prévia da TV e dimensionamento
 
-No editor, abra **Visualizar na TV**, junto aos botões de salvamento e publicação. Selecione uma etapa quando houver mais de uma preenchida. **Simular tela cheia** encaixa a composição de referência na janela. Feche pelo botão **Fechar** ou pela tecla Esc para voltar ao mesmo formulário. A prévia reflete as edições locais, inclusive antes do autosave.
+No editor, abra **Prévia da TV**, junto aos botões de salvamento e publicação. Selecione uma etapa quando houver mais de uma preenchida. **Simular tela cheia** encaixa a composição de referência na janela. Feche pelo botão **Fechar** ou pela tecla Esc para voltar ao mesmo formulário. A prévia reflete as edições locais, inclusive antes do autosave.
 
-A prévia, a TV e o painel do coach compartilham `sessions/board.blade.php` e `PresentationBoard`. A prévia e a TV também compartilham `sessions/screen.blade.php`, com logo, modalidade, cabeçalho, painel principal e etapas. A divisão horizontal usa 35% para cronômetro e 65% para treino, descontado o vão do grid. O modal mede uma composição 16:9 de referência a 1920 × 1080 em pixels CSS e enquadra os elementos HTML na janela. A TV mede automaticamente a área disponível na tela real. A organização do painel do coach e de telas em formato retrato pode mudar para preservar espaço.
+A prévia, a TV e o painel do coach compartilham `sessions/board.blade.php` e `PresentationBoard`. A tela dos alunos mostra o rótulo WOD no principal e reserva os indicadores de etapas para o painel do coach. A instrução do WOD é centralizada quando ocupa uma única linha após a medição. A divisão horizontal usa 35% para cronômetro e 65% para treino, descontado o vão do grid. O modal mede uma composição 16:9 de referência a 1920 × 1080 em pixels CSS. A TV mede a própria área disponível.
 
 `AdaptiveContent` mede os exercícios na coluna direita e as cargas abaixo do cronômetro de forma independente. Nos exercícios, testa por busca binária tamanhos equivalentes a 22–76 px no Full HD, com uma ou duas colunas e quebras reais. Grupos ficam inteiros e a leitura segue pela primeira coluna e depois pela segunda. As cargas usam [os modos de exibição da V3.1](library-v3-and-class-completion.md#apresentação-das-cargas-v31).
 

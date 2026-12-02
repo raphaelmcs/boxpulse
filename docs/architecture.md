@@ -40,7 +40,7 @@ Workout, WorkoutBlock e WorkoutStation estendem TenantModel: leitura sem context
 
 FKs compostas impedem vínculos cruzados entre autor/workout, workout/bloco e bloco/estação mesmo se a validação de aplicação for contornada. Testes exercitam essas constraints diretamente. Escritas usam modelos/eventos, sem SQL bruto, updates em massa, `withoutGlobalScopes`, insert/upsert ou cascatas que pulem a proteção de tenant.
 
-User não tem escopo global porque o provider de login precisa encontrá-lo antes do contexto. Box é raiz e TrainingModality é catálogo global somente leitura. Não expor bindings/listagens globais de User/Box. O acesso à box HTTP usa o usuário autenticado. A leitura da logo é autenticada, restrita a `boxes/{box_id}/` e extensões raster; upload funcional em Configurações da Box valida raster, extensão, tamanho e dimensões. Jobs/comandos devem estabelecer e limpar CurrentBox explicitamente em try/finally.
+User não tem escopo global porque o provider de login precisa encontrá-lo antes do contexto. Box é raiz e TrainingModality é catálogo global somente leitura. Não expor bindings/listagens globais de User/Box. O acesso à box HTTP usa o usuário autenticado. As rotas de logo exigem autenticação ou a credencial exclusiva da TV e restringem a leitura ao prefixo raster `boxes/{box_id}/`. Cadastro e configurações validam formato, extensão, tamanho e dimensões. Jobs/comandos devem estabelecer e limpar CurrentBox explicitamente em try/finally.
 
 ## Persistência e publicação
 

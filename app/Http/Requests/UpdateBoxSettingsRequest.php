@@ -2,11 +2,14 @@
 
 namespace App\Http\Requests;
 
+use App\Support\BoxLogo;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class UpdateBoxSettingsRequest extends FormRequest
 {
+    protected $redirectRoute = 'box.settings';
+
     public function authorize(): bool
     {
         return $this->user()?->role === 'admin' && $this->user()->box_id !== null;
@@ -24,7 +27,7 @@ class UpdateBoxSettingsRequest extends FormRequest
             'primary_color' => ['required', 'regex:/\A#[0-9a-fA-F]{6}\z/'],
             'secondary_color' => ['required', 'regex:/\A#[0-9a-fA-F]{6}\z/'],
             'remove_logo' => ['sometimes', 'boolean'],
-            'logo' => ['nullable', Rule::prohibitedIf($this->boolean('remove_logo')), 'file', 'image', 'mimes:png,jpg,jpeg,webp', 'extensions:png,jpg,jpeg,webp', 'max:2048', 'dimensions:max_width=8192,max_height=8192'],
+            'logo' => [Rule::prohibitedIf($this->boolean('remove_logo')), ...BoxLogo::rules()],
         ];
     }
 }

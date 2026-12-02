@@ -113,3 +113,13 @@ A prévia agora monta a mesma tela que a TV, permite escolher o bloco e a resolu
 ## Correção das etapas e calendário mensal
 
 Os atalhos gerais do editor abrem a aula completa, com modo simplificado disponível por escolha. O autosave preserva etapas incompletas na reabertura e a apresentação mostra somente os blocos preenchidos. A Programação semanal ganhou um calendário mensal responsivo com seleção independente de mês, fuso da box e marcadores por modalidade. Ver [fluxo e homologação local](workout-editor-v2.md#etapas-opcionais-e-programação-semanal).
+
+## Ajustes após a box piloto
+
+Cadastro e configurações mostram o resultado do upload da logo. A TV e a prévia usam o rótulo WOD, centralizam a instrução de uma linha visual e dão mais destaque às cargas. O editor começa pela escrita, com etapas selecionáveis e opções de cronômetro, estações, formatação e cargas conforme a necessidade. Ver [uso do editor](workout-editor-v2.md#edição-e-publicação) e [checagens de upload na hospedagem](production-hotfix.md#logo-da-box-após-a-homologação).
+
+## Tela de espera manual da TV
+
+O controle da aula pode exibir a técnica do snapshot, o relógio e a identidade da box enquanto a execução segue. O polling restaura a escolha manual nas duas rotas de TV. Ver [Tela de espera manual](tv-do-box.md#tela-de-espera-manual).
+
+A espera também está disponível diretamente em **Aulas de hoje** e **Aula encerrada**. Esses atalhos exibem a identidade e o horário da box sem exigir uma sessão.

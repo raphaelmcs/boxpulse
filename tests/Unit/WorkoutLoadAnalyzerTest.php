@@ -81,4 +81,14 @@ class WorkoutLoadAnalyzerTest extends TestCase
         $this->assertSame(['conditioning', 'conditioning', 'conditioning'], array_column($items, 'context'));
         $this->assertSame(['22,5', '15', '30'], array_column(array_column($items, 'explicit'), 'male'));
     }
+
+    public function test_suggests_implement_when_supported_by_the_movement_or_the_coachs_description(): void
+    {
+        $analyzer = new WorkoutLoadAnalyzer(new LoadLibrary);
+        $items = $analyzer->analyze(['type' => 'workout',
+            'description' => "10 DB Snatch\nDouble DB Clean\nBarbell Clean\nKB Swing com um kettlebell\n12 DB Clean"], []);
+
+        $this->assertSame(['single', 'double', 'total', 'single', null], array_column($items, 'implement'));
+        $this->assertSame([null, null, null, null, null], array_column($items, 'explicit'));
+    }
 }

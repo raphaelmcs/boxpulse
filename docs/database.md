@@ -55,11 +55,15 @@ Migration aditiva `2026_11_10_132606_create_workout_session_tables`, aplicada se
 
 Novas entidades estendem TenantModel. FKs compostas por box em aula→workout, aula→responsável/controlador e timer/comando→aula. Unique(box_id,id) no pai; unique(box_id,active_workout_id) permite somente uma aula ativa por workout (null ao encerrar); unique de posição do timer na aula e de command_id na aula. Índice box/status/created_at para histórico. Eventos e timestamps têm precisão de milissegundos.
 
+O modo visual da TV usa `workout_sessions.tv_standby`. O índice único `(box_id, tv_standby)` permite várias sessões com valor nulo e somente uma com o modo ativo em cada box. Cada comando registra a mudança sob lock, junto à revisão da sessão.
+
+`boxes.tv_standby` permite a espera sem uma sessão, com padrão desativado. A escrita serializa pelo lock da box e mantém o modo geral e o modo da sessão mutuamente exclusivos. Ativar a espera geral após uma aula encerrada grava apenas a preferência visual da box.
+
 Snapshots de execução não referenciam IDs dos blocos/estações originais: editar o treino pode recriar esses filhos sem alterar a sessão. Descrições e estados ficam em colunas próprias; config e stations_snapshot usam JSON para a cópia imutável dos parâmetros de execução. Título/modalidade/data da sessão também não dependem de novas edições. FKs restritivas e ação de exclusão impedem apagar um workout com histórico de aulas; não há exclusão pública de sessões concluídas.
 
 A criação serializa pelo workout e as transições pelo lock da sessão. O comando é registrado na mesma transação da mutação. Mudanças automáticas de estado são persistidas somente nas fronteiras, sem gravar cada segundo. Versão permite detectar concorrência, enquanto lease distingue abas autorizadas.
 
-As configurações da box reutilizam campos existentes, sem migration para tema/logo. Upload é armazenado primeiro, alteração da box/admin em transação e remoção da logo anterior somente após commit. Em rollback, o novo arquivo é removido e o antigo permanece. Caminhos são exclusivos e restritos ao prefixo do tenant. `public/storage` usa symlink relativo neste ambiente.
+As configurações da box reutilizam os campos de tema e logo. O arquivo novo é gravado antes da transação da box e do admin. A logo anterior é removida após o commit. Em rollback, o arquivo novo é removido. O disco `public` armazena caminhos exclusivos por box. As rotas autorizadas servem as imagens a partir desse disco.
 
 ## Operação
 

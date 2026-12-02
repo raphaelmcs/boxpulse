@@ -1,7 +1,7 @@
 import {applyTextStyle} from '../workout-text.js';
 
 /** Preserves instructions and source order; a group is never split across columns. */
-export function contentGroups(timer) {
+export function contentGroups(timer, {fallback = true} = {}) {
     const groups=[];
     const add = (text, kind, styles) => {
         const chunks = String(text ?? '').replace(/\r\n?/g, '\n').split(/(\n\s*\n)/);
@@ -43,8 +43,8 @@ export function contentGroups(timer) {
         }
         groups.push(group);
     }
-    if(timer.notes)add(`Observações: ${timer.notes}`,'notes',timer.text_style?.notes);
-    if(!groups.length)groups.push({text:'Siga as orientações do coach.',kind:'exercise',station:null});
+    if(timer.notes?.trim())add(`Observações: ${timer.notes}`,'notes',timer.text_style?.notes);
+    if(fallback && !groups.length)groups.push({text:'Siga as orientações do coach.',kind:'exercise',station:null});
     return groups;
 }
 
@@ -76,7 +76,7 @@ export function largestFittingFont(minimum, maximum, fits) {
     return best;
 }
 
-function instruction(group) {
+export function renderInstruction(group) {
     const paragraph = document.createElement('p');
     paragraph.className = `adaptive-instruction content-${group.kind}`;
     if (group.lineStyles) {
@@ -132,7 +132,9 @@ export class AdaptiveContent {
         if (signature === this.signature) return;
         this.signature = signature;
         this.groups = contentGroups(timer);
-        this.nodes = this.groups.map(instruction);
+        this.nodes = this.groups.map(renderInstruction);
+        this.singleWod = this.tv && timer.block_type === 'workout' && this.groups.length === 1
+            && Boolean(timer.description?.trim()) && !/[\r\n]/.test(timer.description);
         for (const node of this.nodes) {
             node.classList.toggle('is-current-station', Number(node.dataset.station) === this.focusedStation);
         }
@@ -222,6 +224,13 @@ export class AdaptiveContent {
 
         if (best) this.draw(best.columns, best.size, scale, renderedScale);
         else this.container.replaceChildren();
+        this.container.classList.remove('is-single-line-wod');
+        if (best && this.singleWod) {
+            const paragraph = this.nodes[0];
+            const range = document.createRange();
+            range.selectNodeContents(paragraph.firstElementChild ?? paragraph);
+            this.container.classList.toggle('is-single-line-wod', range.getClientRects().length === 1);
+        }
         this.notice.hidden = Boolean(best);
         this.root.dataset.contentExcess = String(!best);
         this.root.dataset.loadExcess = String(!loadsFit);

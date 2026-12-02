@@ -2,6 +2,11 @@ import { SessionClock } from './engine.js';
 import { PollingTransport } from './polling-transport.js';
 import { SoundSignals } from './sound-signals.js';
 import {PresentationBoard, setText as text} from './presentation-board.js';
+import {StandbyDisplay} from './standby-display.js';
+
+function canClaimSession(snapshot) {
+    return snapshot.status === 'active' || (snapshot.status === 'cancelled' && snapshot.tv_standby);
+}
 
 export class SessionApp {
     constructor(root) {
@@ -12,6 +17,8 @@ export class SessionApp {
         this.transport=new PollingTransport(root);
         this.clock=new SessionClock();
         this.board=new PresentationBoard(root);
+        const standbyScreen = root.querySelector('[data-tv-standby-screen]');
+        this.standby = standbyScreen ? new StandbyDisplay(root, standbyScreen) : null;
         this.sounds=new SoundSignals(root.querySelector('[data-audio-toggle]'));
         this.online=false;
         this.authorized=true;
@@ -37,7 +44,7 @@ export class SessionApp {
         if (this.publicTv) window.addEventListener('hashchange', () => window.location.reload());
         document.addEventListener('visibilitychange',()=>{if(!document.hidden)this.pollNow();});
         window.addEventListener('pageshow',(event)=>{if(event.persisted)window.location.reload();});
-        window.addEventListener('pagehide',()=>{this.stopped=true;clearTimeout(this.timeout);cancelAnimationFrame(this.frame);this.board.content.destroy();this.clearLogo();});
+        window.addEventListener('pagehide',()=>{this.stopped=true;clearTimeout(this.timeout);cancelAnimationFrame(this.frame);this.board.content.destroy();this.standby?.observer.disconnect();this.clearLogo();});
         if (this.publicTv && !this.transport.token) this.unavailable();
         else this.poll();
         this.renderFrame();
@@ -60,16 +67,17 @@ export class SessionApp {
         }
         if(result.payload.data && this.clock.accept(result.payload.data,result.sentAt,result.receivedAt)) this.updateSnapshot();
     }
-    setPublicStatus(status) {
+    setPublicStatus(status, snapshot = null) {
         const messages = {
             waiting: 'Aguardando o coach iniciar a aula',
             ended: 'Aula encerrada',
             unavailable: 'Sessão indisponível',
         };
         this.root.dataset.tvStatus = status;
-        this.root.querySelector('[data-box-tv-waiting]').hidden = status === 'active';
+        this.root.querySelector('[data-box-tv-waiting]').hidden = snapshot !== null || status === 'standby';
         text(this.root.querySelector('[data-box-tv-message]'), messages[status] ?? '');
-        if (status !== 'active') {
+        if (!snapshot) {
+            this.standby?.show(null, status === 'standby');
             this.clock.snapshot = null;
             this.blockId = null;
             delete this.root.dataset.phase;
@@ -109,7 +117,7 @@ export class SessionApp {
         } else {
             const {box, data, status} = result.payload;
             this.publicBox = box;
-            this.setPublicStatus(status);
+            this.setPublicStatus(status, data);
             this.updateBox(box);
             text(this.root.querySelector('[data-screen-modality]'), box.modality ?? '');
             text(this.root.querySelector('[data-screen-title]'), data?.title ?? '');
@@ -123,6 +131,7 @@ export class SessionApp {
         this.logoObjectUrl = null;
         this.elements['live-logo'].hidden = true;
         this.elements['live-logo'].removeAttribute('src');
+        this.standby?.updateLogo(null);
     }
     async syncLogo(version) {
         if (version !== this.logoVersion) {
@@ -137,6 +146,7 @@ export class SessionApp {
             this.logoObjectUrl = URL.createObjectURL(image);
             this.elements['live-logo'].src = this.logoObjectUrl;
             this.elements['live-logo'].hidden = false;
+            this.standby?.updateLogo(this.logoObjectUrl);
         } catch {
             // The next successful poll can retry the logo.
         } finally {
@@ -146,9 +156,12 @@ export class SessionApp {
     updateSnapshot() {
         const snapshot=this.clock.snapshot;
         const timer=snapshot.timers[snapshot.current_position];
+        this.standby?.show(snapshot, snapshot.box?.tv_standby);
         this.root.dataset.sessionStatus=snapshot.status;
         const ended=this.root.querySelector('[data-session-ended]');
         if(ended)ended.hidden=snapshot.status==='active';
+        const completed = this.root.querySelector('[data-session-completed]');
+        if (completed) completed.hidden = snapshot.status !== 'completed';
         const activeControls = this.root.querySelector('[data-session-active]');
         if (activeControls) activeControls.hidden = snapshot.status !== 'active';
         const notice=this.root.querySelector('[data-source-notice]');
@@ -182,15 +195,18 @@ export class SessionApp {
     updateBox(box) {
         if(this.lastTheme!==box.theme) { document.body.style.cssText=box.theme; this.lastTheme=box.theme; }
         text(this.elements['live-box-name'],box.name);
+        this.standby?.updateName(box.name);
         if (!this.publicTv) {
             const logo=this.elements['live-logo'];
             if(logo) {
                 logo.hidden=!box.logo_url;
                 if(box.logo_url && logo.getAttribute('src')!==box.logo_url) logo.src=box.logo_url;
             }
+            this.standby?.updateLogo(box.logo_url);
         }
         if (this.timezone === box.timezone) return;
         this.timezone = box.timezone;
+        this.lastClockSecond = null;
         this.dateFormat=new Intl.DateTimeFormat('pt-BR',{timeZone:box.timezone,day:'2-digit',month:'2-digit',year:'numeric'});
         this.timeFormat=new Intl.DateTimeFormat('pt-BR',{timeZone:box.timezone,hour:'2-digit',minute:'2-digit',second:'2-digit'});
     }
@@ -203,6 +219,8 @@ export class SessionApp {
         if(!snapshot) return;
         const timer=snapshot.timers[snapshot.current_position];
         const active=snapshot.status==='active';
+        const standby = snapshot.tv_standby || snapshot.box?.tv_standby;
+        const canClaim = canClaimSession(snapshot);
         const owns=this.ownsControl();
         const stalePending=!snapshot.execution_started && ((snapshot.source?.updated && snapshot.source.published) || snapshot.source?.modality_enabled===false);
         const last = snapshot.current_position === snapshot.timers.length - 1;
@@ -216,10 +234,12 @@ export class SessionApp {
             previous: snapshot.current_position > 0,
             reset: true,
             cancel: true,
+            show_standby: !standby,
+            show_workout: canClaim && standby,
         };
         this.root.querySelectorAll('[data-session-command]').forEach(button => {
             const action = button.dataset.sessionCommand;
-            button.hidden = !(active && visible[action]);
+            button.hidden = !(visible[action] && (active || action === 'show_workout'));
             const staleRestricted = ['start', 'resume', 'next', 'previous', 'complete_block'].includes(action);
             button.disabled = button.hidden || !owns || !!this.pending || (stalePending && staleRestricted);
         });
@@ -227,10 +247,10 @@ export class SessionApp {
         if(restart)restart.disabled=!(active && owns && !this.pending && snapshot.source?.updated && snapshot.source.published);
         const claim=this.elements['claim-control'];
         if(claim) {
-            claim.hidden=!(active && snapshot.can_control && !owns);
+            claim.hidden=!(canClaim && snapshot.can_control && !owns);
             claim.disabled=!this.online || this.claiming || !this.authorized;
         }
-        text(this.elements['ownership-label'],!active?'Aula encerrada. Consulte o resumo.':owns?'Esta aba controla a aula.':this.online?'Modo de leitura · controle em outra aba ou aguardando conexão.':'Controles indisponíveis até reconectar.');
+        text(this.elements['ownership-label'],!canClaim?'Aula encerrada. Consulte o resumo.':owns?(active?'Esta aba controla a aula.':'Esta aba controla a tela de espera.'):this.online?'Modo de leitura · controle em outra aba ou aguardando conexão.':'Controles indisponíveis até reconectar.');
     }
     async claim(takeover=false) {
         if(this.claiming || !this.control || !this.clock.snapshot?.can_control) return;
@@ -244,7 +264,9 @@ export class SessionApp {
         finally { this.claiming=false;this.updateControls(); }
     }
     async send(action) {
-        if(!this.ownsControl() || this.pending || this.clock.snapshot.status!=='active') return;
+        if(!this.ownsControl() || this.pending) return;
+        const snapshot = this.clock.snapshot;
+        if (snapshot.status !== 'active' && !(action === 'show_workout' && snapshot.tv_standby)) return;
         if(action==='reset' && !window.confirm('Reiniciar o cronômetro desta etapa? O tempo acumulado será zerado e o timer ficará parado.')) return;
         if(action==='finish' && !window.confirm('Finalizar esta aula e manter seu registro no histórico?')) return;
         if(action==='cancel' && !window.confirm('Cancelar esta aula? O histórico será preservado.')) return;
@@ -275,9 +297,10 @@ export class SessionApp {
             const result=await this.transport.read();
             this.accept(result);
             const snapshot=this.clock.snapshot;
-            if(result.ok && snapshot && this.control && snapshot.status==='active' && snapshot.can_control && this.authorized) {
+            if(result.ok && snapshot && this.control && (canClaimSession(snapshot) || this.pending) && snapshot.can_control && this.authorized) {
                 if(this.pending) await this.deliverPending();
-                if(!this.pending && performance.now()-this.lastRenewal>1500 && (snapshot.controller_client_id===this.client || !snapshot.controller_lease_expires_at_ms || snapshot.controller_lease_expires_at_ms<=this.clock.serverNow())) await this.claim();
+                const current = this.clock.snapshot;
+                if(!this.pending && canClaimSession(current) && performance.now()-this.lastRenewal>1500 && (current.controller_client_id===this.client || !current.controller_lease_expires_at_ms || current.controller_lease_expires_at_ms<=this.clock.serverNow())) await this.claim();
             }
         } catch { this.network(false); }
         finally {
@@ -298,9 +321,13 @@ export class SessionApp {
             this.sounds.update(timer,projection,now);
             this.updateControls();
         }
-        if(this.elements['live-clock'] && this.timeFormat) {
-            const date=new Date(this.clock.serverNow());
-            text(this.elements['live-clock'],this.timeFormat.format(date));
+        const second = Math.floor(this.clock.serverNow() / 1000);
+        if(this.elements['live-clock'] && this.timeFormat && second !== this.lastClockSecond) {
+            this.lastClockSecond = second;
+            const date=new Date(second * 1000);
+            const time = this.timeFormat.format(date);
+            text(this.elements['live-clock'],time);
+            this.standby?.updateClock(time);
             text(this.elements['live-date'],this.dateFormat.format(date));
         }
         this.frame=requestAnimationFrame(()=>this.renderFrame());

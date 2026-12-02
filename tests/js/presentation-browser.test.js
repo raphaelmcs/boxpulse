@@ -7,8 +7,8 @@ import {tmpdir} from 'node:os';
 import {join, relative} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 
-async function waitFor(check, label) {
-    for (let attempt = 0; attempt < 150; attempt++) {
+async function waitFor(check, label, attempts = 150) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
         if (await check()) return;
         await delay(60);
     }
@@ -70,7 +70,7 @@ async function openTab(address, sockets, errors, targetId) {
     }
     async function visit(url, selector) {
         const loaded = new Promise(resolve => { waiters.set('Page.loadEventFired', resolve); });
-        await send('Page.navigate', {url});
+        await send('Page.navigate', {url}).catch(error => { throw new Error(`${error.message}: ${new URL(url).pathname}`); });
         await Promise.race([loaded, delay(10000, null, {ref: false})]);
         await waitFor(() => evaluate(selector => !!document.querySelector(selector), selector), new URL(url).pathname);
     }
@@ -112,7 +112,7 @@ function browserMeasurements(selector) {
     const screen = document.querySelector(selector);
     const panel = screen.querySelector('.session-content');
     const area = screen.querySelector('[data-content-pages]').getBoundingClientRect();
-    const lines = [...screen.querySelectorAll('.adaptive-instruction')];
+    const lines = [...screen.querySelectorAll('[data-content-pages] .adaptive-instruction')];
     const score = screen.querySelector('.scoreboard');
     const timing = screen.querySelector('[data-session-timing]');
     const text = query => screen.querySelector(query)?.textContent;
@@ -143,7 +143,7 @@ function browserMeasurements(selector) {
         scoreFits: fitsRect(screen.querySelector('[data-timer-digits]').getBoundingClientRect(), score.getBoundingClientRect())
             && fitsRect(score.getBoundingClientRect(), timing.getBoundingClientRect()),
         timerFont: parseFloat(getComputedStyle(screen.querySelector('[data-timer-digits]')).fontSize),
-        header: ['.tv-frame', '.tv-header', '.tv-logo', '.session-stages', '.session-stages li', '.tv-footer', '.tv-date'].map(query => {
+        header: ['.tv-frame', '.tv-header', '.tv-logo', '.tv-wod-label', '.tv-footer', '.tv-date'].map(query => {
             const element = screen.querySelector(query);
             const style = getComputedStyle(element);
             return [query, element.clientHeight, style.fontSize, style.lineHeight, style.gridTemplateRows, style.marginTop, style.marginBottom];
@@ -272,8 +272,17 @@ try {
     await editor.visit(origin + '/register', '#username');
     await editor.evaluate(async (username, password) => {
         for (const [key, value] of Object.entries({box_name: 'Box QA TV', head_coach_name: 'Coach QA', name: 'Admin QA', username,
-            password, password_confirmation: password, primary_color: '#5266F4', secondary_color: '#C5E75F'})) {
+            password, password_confirmation: password, primary_color: '#5266F4', secondary_color: '#C5E75F', timezone: 'Pacific/Honolulu'})) {
             document.querySelector('[name="' + key + '"]').value = value;
+        }
+        const form = document.querySelector('form[data-registration-theme]');
+        for (const choice of [...document.querySelectorAll('[name="modalities[]"]')].slice(0, 2)) choice.checked = true;
+        const invalid = new FormData(form);
+        invalid.set('logo', new File(['<svg xmlns="http://www.w3.org/2000/svg"/>'], 'logo.svg', {type: 'image/svg+xml'}));
+        const response = await fetch(form.action, {method: 'POST', body: invalid});
+        const error = new DOMParser().parseFromString(await response.text(), 'text/html');
+        if (!error.querySelector('.registration-identity[open] .field-error')?.textContent.includes('Envie uma imagem PNG, JPG ou WebP.')) {
+            throw new Error('O formulário de cadastro não mostrou o erro da logo.');
         }
         const canvas = document.createElement('canvas');
         canvas.width = 60;
@@ -282,8 +291,7 @@ try {
         const transfer = new DataTransfer();
         transfer.items.add(new File([await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))], 'logo-qa.png', {type: 'image/png'}));
         document.querySelector('input[name=logo]').files = transfer.files;
-        document.querySelector('[name="modalities[]"]').checked = true;
-        document.querySelector('form[data-registration-theme]').requestSubmit();
+        form.requestSubmit();
     }, 'tv-qa-' + randomUUID().slice(0, 8), 'TvQa9-' + randomUUID());
     await waitFor(() => editor.evaluate(() => location.pathname === '/workspace'), 'cadastro sintético');
     const schedule = origin + '/schedule?date=2026-12-10&modality=crossfit';
@@ -324,6 +332,26 @@ try {
     console.log('Chrome: calendário lateral em três desktops, layout empilhado no tablet e telefone, filtro e navegação por mês/data.');
 
     await editor.visit(initial, '[data-workout-form]');
+    for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
+        await editor.resize(width, height);
+        const layout = await editor.evaluate(() => {
+            const stage = document.querySelector('[data-stage="workout"]');
+            return {
+                noOverflow: document.scrollingElement.scrollWidth <= innerWidth + 1,
+                fieldHeight: stage.querySelector('textarea').offsetHeight,
+                draftHeight: document.querySelector('[value="draft"]').offsetHeight,
+                timer: stage.querySelector('[data-timer-type]').value,
+                advancedClosed: !stage.querySelector('[data-load-editor]').open && !stage.querySelector('[data-stations-editor]').open,
+                enabling: [...document.querySelectorAll('[data-block-toggle]:checked')].map(input => input.dataset.blockToggle),
+            };
+        });
+        assert.ok(layout.noOverflow && layout.fieldHeight >= 160 && layout.draftHeight >= 44, JSON.stringify({width, layout}));
+        assert.equal(layout.timer, 'none');
+        assert.equal(layout.advancedClosed, true);
+        assert.deepEqual(layout.enabling, ['workout']);
+        if (width !== 768) await screenshot(editor, 'editor-' + width);
+    }
+    await editor.resize(1440, 1000);
     assert.equal(await editor.evaluate(() => document.querySelector('[data-presentation-check]').open), false);
     assert.equal(await editor.evaluate(() => document.querySelectorAll('[data-open-tv-preview]').length), 1);
     assert.equal(await editor.evaluate(() => !!document.querySelector('[data-capacity-resolution], [name^="presentation_options"]')), false);
@@ -332,8 +360,30 @@ try {
     assert.match(await editor.evaluate(() => document.querySelector('[data-capacity-result]').textContent), /Preencha uma etapa/);
     await editor.evaluate(() => document.querySelector('[data-close-tv-preview]').click());
     assert.equal(await editor.evaluate(() => document.querySelector('[data-presentation-check]').open), false);
+    for (const [description, centered] of [
+        ["AMRAP 12' — 10 BURPEES", true],
+        ['2 min bike\n10 burpees', false],
+        ['10 BURPEES E 12 AGACHAMENTOS, MANTENDO O RITMO. '.repeat(9).trimEnd(), false],
+    ]) {
+        const layout = await editor.evaluate(description => {
+            const field = document.querySelector('[data-stage="workout"] [data-edit-text="description"]');
+            field.value = description;
+            document.querySelector('[data-open-tv-preview]').click();
+            const screen = document.querySelector('[data-preview-screen]');
+            const result = {
+                heading: screen.querySelector('[data-block-title]').textContent,
+                centered: screen.querySelector('[data-content-pages]').classList.contains('is-single-line-wod'),
+                excess: screen.dataset.contentExcess,
+            };
+            document.querySelector('[data-close-tv-preview]').click();
+            field.value = '';
+            return result;
+        }, description);
+        assert.deepEqual(layout, {heading: 'WOD', centered, excess: 'false'}, description);
+    }
     await editor.send('Page.bringToFront');
-    const before = editor.mutations.length;
+    const workoutWrites = () => editor.mutations.filter(path => path === '/workouts').length;
+    const before = workoutWrites();
     await editor.evaluate(() => {
         const original = window.fetch.bind(window);
         let resume;
@@ -354,7 +404,7 @@ try {
         select.dispatchEvent(new Event('change'));
     });
     assert.equal(await editor.evaluate(() => document.querySelector('[data-preview-screen] [data-block-title]').textContent), 'Aquecimento ainda no formulário');
-    assert.equal(editor.mutations.length, before, 'A prévia atualizou antes do autosave.');
+    assert.equal(workoutWrites(), before, 'A prévia atualizou antes do autosave.');
     await editor.send('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
     await editor.send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
     await waitFor(() => editor.evaluate(() => !document.querySelector('[data-presentation-check]').open), 'fechar modal com Escape');
@@ -385,11 +435,24 @@ try {
         const duration = skill.querySelector('[name$="[duration_minutes]"]');
         duration.value = '2';
         duration.dispatchEvent(new Event('input', {bubbles: true}));
+        const setFormat = type => {
+            timer.value = type;
+            timer.dispatchEvent(new Event('change', {bubbles: true}));
+        };
+        const interval = skill.querySelector('[name$="[interval_seconds]"]');
+        interval.value = '30';
+        setFormat('none');
+        if (!duration.disabled || !interval.disabled || !skill.querySelector('[data-timer-advanced]').hidden) throw new Error('Sem cronômetro ainda envia parâmetros.');
+        setFormat('amrap');
+        if (duration.disabled || !interval.disabled) throw new Error('AMRAP exibiu parâmetros incorretos.');
+        setFormat('emom');
+        if (duration.value !== '2' || interval.value !== '30' || interval.disabled) throw new Error('A troca de cronômetro perdeu a configuração anterior.');
     });
     await waitFor(() => editor.evaluate(() => document.querySelector('[data-save-feedback]').dataset.state === 'saved'), 'etapa opcional no rascunho');
     await editor.visit(editorUrl, '[data-workout-form]');
     assert.equal(await editor.evaluate(() => document.querySelector('[data-block-toggle="skill"]').checked), true);
     assert.equal(await editor.evaluate(() => document.querySelector('[data-stage="skill"] [name$="[duration_minutes]"]').value), '2');
+    assert.equal(await editor.evaluate(() => document.querySelector('[data-stage="skill"] [name$="[interval_seconds]"]').value), '30');
     await editor.evaluate(() => document.querySelector('[data-open-tv-preview]').click());
     assert.deepEqual(await editor.evaluate(() => [...document.querySelector('[data-preview-block]').options].map(item => item.value)), ['warmup']);
     await editor.evaluate(() => {
@@ -424,8 +487,16 @@ try {
     await editor.evaluate(() => {
         const previousConfirm = window.confirm;
         try {
+            const toggle = document.querySelector('[data-block-toggle="skill"]');
+            window.confirm = () => false;
+            toggle.click();
+            if (!toggle.checked) throw new Error('A remoção cancelada desativou a etapa.');
             window.confirm = () => true;
-            document.querySelector('[data-block-toggle="skill"]').click();
+            toggle.click();
+            toggle.click();
+            const duration = document.querySelector('[data-stage="skill"] [name$="[duration_minutes]"]');
+            if (!toggle.checked || duration.value !== '2') throw new Error('Reativar a etapa perdeu o conteúdo local.');
+            toggle.click();
         } finally {
             window.confirm = previousConfirm;
         }
@@ -491,6 +562,34 @@ try {
     assert.equal(await guest.evaluate(() => !!document.querySelector('[data-command-url], [data-lease-url], a[href^="/sessions/"]')), false);
     assert.match(await guest.evaluate(() => document.querySelector('[data-live-clock]').textContent), /^\d{2}:\d{2}:\d{2}$/);
 
+    const classroom = origin + '/coach';
+    const boxStandbyLabel = tab => tab.evaluate(() => document.querySelector('[data-box-standby-control] button').textContent);
+    const showBoxStandby = async (tab, active) => {
+        await waitFor(() => tab.evaluate(() => {
+            const button = document.querySelector('[data-box-standby-control] button');
+            return button && !button.disabled && button.getClientRects().length > 0;
+        }), 'botão da tela de espera da box');
+        assert.equal(await boxStandbyLabel(tab), active ? 'Exibir tela de espera' : 'Sair da tela de espera');
+        await tab.evaluate(() => document.querySelector('[data-box-standby-control] button').click());
+        await waitFor(() => tab.evaluate(active => document.querySelector('.box-standby-feedback').textContent === (
+            active ? 'Tela de espera ativada.' : 'Tela de espera desativada.'
+        ), active), 'confirmação da alteração na TV');
+    };
+    await editor.visit(classroom, '[data-box-standby-control]');
+    assert.ok(await editor.evaluate(() => document.querySelector('.classroom-empty').textContent.includes('Nenhuma aula programada')));
+    await showBoxStandby(editor, true);
+    await waitFor(async () => await guestStatus() === 'standby', 'TV da box antes da primeira aula');
+    await editor.send('Page.reload');
+    await guest.send('Page.reload');
+    await waitFor(() => editor.evaluate(() => performance.getEntriesByType('navigation')[0]?.type === 'reload'
+        && document.querySelector('[data-box-standby-control]')?.dataset.standbyActive === '1'), 'recarregar as Aulas de hoje em espera');
+    await waitFor(() => guest.evaluate(() => performance.getEntriesByType('navigation')[0]?.type === 'reload'
+        && document.querySelector('[data-tv-standby-screen]')?.hidden === false && document.querySelector('[data-standby-technique]')?.hidden === true
+        && document.querySelector('[data-standby-logo]')?.naturalWidth > 0
+        && /^\d{2}:\d{2}:\d{2}$/.test(document.querySelector('[data-standby-clock]')?.textContent)), 'recarregar TV da box sem sessão');
+    await showBoxStandby(editor, false);
+    await waitFor(async () => await guestStatus() === 'waiting', 'sair da espera sem aula');
+
     await editor.visit(editorUrl, '[data-workout-form]');
     await editor.evaluate(() => {
         const warmup = document.querySelector('[data-stage="warmup"]');
@@ -509,15 +608,18 @@ try {
     const publicClass = await editor.evaluate(async () => {
         const token = document.querySelector('meta[name="csrf-token"]').content;
         const headers = {Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token};
+        const scheduled_for = new Intl.DateTimeFormat('en-CA', {timeZone: 'Pacific/Honolulu', year: 'numeric', month: '2-digit', day: '2-digit'})
+            .format(new Date(Date.now() - 86_400_000));
         const input = {
-            title: 'Aula exclusiva da TV', scheduled_for: '2026-11-23',
+            title: 'Aula exclusiva da TV', scheduled_for,
             training_modality_id: document.querySelector('[name="training_modality_id"]').value, structure: 'full',
             editor_mode: 'publish', expected_edit_version: 0, editor_write_id: crypto.randomUUID(),
             blocks: [
                 {type: 'warmup', title: 'Intervalos', description: 'Bike\nKettlebell Swing', timer_type: 'tabata',
                     timer_settings: {work_seconds: 4, rest_seconds: 4, rounds: 2},
                     load_entries: [{equipment: 'Kettlebell', movement: 'Swing', rx: '16', unit: 'kg'}]},
-                {type: 'skill', title: 'Técnica sem cargas', description: 'Prática livre', timer_type: 'none'},
+                {type: 'skill', title: 'Deadlift', description: '5 × 3 a 80%\nSegure a barra antes de iniciar.',
+                    notes: 'Descanse por 90 segundos.', timer_type: 'countdown', duration_seconds: 300},
                 {type: 'workout', title: 'Exercícios da aula', description: '10 Dumbbell Snatches', timer_type: 'for_time', duration_seconds: 120,
                     load_entries: [{equipment: 'Dumbbell', movement: 'Snatch', rx: '22 / 16 kg', unit: 'kg', implement: 'double'}],
                     text_style: {title: {font_weight: 'bold', text_color: '#facc15'}}},
@@ -541,9 +643,58 @@ try {
             window.confirm = () => true;
             document.querySelector(`[data-session-command="${action}"]`).click();
         }, action);
-        await waitFor(() => coach.evaluate(() => document.querySelector('[data-session-feedback]').textContent === 'Comando confirmado.'), 'resposta do coach para ' + action);
+        await waitFor(() => coach.evaluate(() => document.querySelector('[data-session-feedback]').textContent === 'Comando confirmado.'), 'resposta do coach para ' + action)
+            .catch(async error => {
+                const feedback = await coach.evaluate(() => document.querySelector('[data-session-feedback]').textContent);
+                throw new Error(`${error.message}. ${feedback}`);
+            });
     };
     assert.equal(await available('finish'), false);
+    const standbyVisible = display => display.evaluate(() => !document.querySelector('[data-tv-standby-screen]').hidden);
+    assert.equal(await standbyVisible(guest), false);
+    await coachCommand('show_standby');
+    await waitFor(async () => await guestStatus() === 'standby' && await guestTimer() === 'idle', 'espera manual sem iniciar o treino');
+    await tv.visit(publicClass + '/tv', '[data-tv-standby-screen]');
+    await waitFor(() => standbyVisible(tv), 'modo compartilhado pela TV autenticada');
+    assert.equal(await available('show_workout'), true);
+    await guest.send('Page.bringToFront');
+    await guest.send('Page.reload');
+    await waitFor(() => guest.evaluate(() => performance.getEntriesByType('navigation')[0].type === 'reload'
+        && !document.querySelector('[data-standby-logo]').hidden && document.querySelector('[data-standby-clock]').textContent !== '--:--:--'), 'recarga durante a espera');
+    const firstTime = await guest.evaluate(() => document.querySelector('[data-standby-clock]').textContent);
+    await waitFor(() => guest.evaluate(previous => {
+        const clock = document.querySelector('[data-standby-clock]').textContent;
+        const format = new Intl.DateTimeFormat('pt-BR', {timeZone: 'Pacific/Honolulu', hour: '2-digit', minute: '2-digit', second: '2-digit'});
+        return clock !== previous && [-2000, -1000, 0, 1000, 2000].some(offset => format.format(new Date(Date.now() + offset)) === clock);
+    }, firstTime), 'hora ao vivo no fuso da box');
+    for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720]]) {
+        await guest.resize(width, height);
+        const standby = await guest.evaluate(() => {
+            const area = document.querySelector('.tv-standby-main');
+            const box = area.getBoundingClientRect();
+            const [left, right] = [...area.children].map(child => child.getBoundingClientRect());
+            const clock = document.querySelector('[data-standby-clock]').getBoundingClientRect();
+            const logo = document.querySelector('[data-standby-logo]');
+            const technique = document.querySelector('[data-standby-technique]');
+            const title = technique.querySelector('[data-standby-technique-title]');
+            const centered = (item, pane) => Math.abs((item.left + item.right) / 2 - (pane.left + pane.right) / 2) <= 1
+                && Math.abs((item.top + item.bottom) / 2 - (pane.top + pane.bottom) / 2) <= 1;
+            const body = document.scrollingElement;
+            return {
+                equal: Math.abs(left.width - box.width / 2) <= 1 && Math.abs(right.width - box.width / 2) <= 1,
+                logo: !logo.hidden && logo.naturalWidth === 60 && getComputedStyle(logo).objectFit === 'contain' && centered(logo.getBoundingClientRect(), right),
+                clock: centered(clock, left) && clock.left >= left.left && clock.right <= left.right,
+                technique: !technique.hidden && technique.getBoundingClientRect().bottom <= box.top
+                    && technique.offsetHeight < innerHeight * .2 && getComputedStyle(title).textTransform === 'uppercase'
+                    && [...technique.children].map(child => child.textContent).join('\n') === 'Técnica do dia\nDeadlift',
+                noScroll: body.scrollHeight <= innerHeight + 1 && body.scrollWidth <= innerWidth + 1,
+            };
+        });
+        assert.deepEqual(standby, {equal: true, logo: true, clock: true, technique: true, noScroll: true}, `${width}×${height}`);
+    }
+    await guest.resize(1920, 1080);
+    await coachCommand('show_workout');
+    await waitFor(async () => await guestStatus() === 'waiting' && !await standbyVisible(tv), 'saída da espera antes de iniciar');
     await coachCommand('start');
     await waitFor(async () => await guestStatus() === 'active' && await guestTimer() === 'preparing', 'preparação automática na TV do Box');
     const loaded = state => state.evaluate(() => !document.querySelector('[data-suggested-loads]').hidden);
@@ -557,9 +708,11 @@ try {
     await guest.send('Network.emulateNetworkConditions', {offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1});
     await waitFor(async () => await guestTimer() === 'running', 'retomada confirmada após reconexão da TV do Box');
     await waitFor(() => guest.evaluate(() => document.querySelector('[data-view="box-tv"]').dataset.phase === 'rest'), 'intervalo da aula na TV do Box');
-    await waitFor(async () => await guestTimer() === 'completed', 'etapa concluída na TV do Box');
+    await waitFor(async () => await guestTimer() === 'completed', 'etapa concluída na TV do Box', 240);
+    await waitFor(() => coach.evaluate(() => document.querySelector('[data-view="control"]').dataset.timerState === 'completed'), 'conclusão confirmada no painel do coach');
     await coachCommand('next');
     await waitFor(async () => !await loaded(guest), 'retirar cargas ao abrir etapa sem referências');
+    await waitFor(() => guest.evaluate(() => document.querySelector('[data-content-pages]').textContent.includes('5 × 3 a 80%')), 'instruções da técnica na apresentação normal');
     assert.equal(await loaded(coach), false);
     await coachCommand('next');
     assert.equal(await available('next'), false);
@@ -570,6 +723,37 @@ try {
     assert.ok(tvPanel.loads.some(load => load.includes('22 / 16 kg')));
     assert.match(await guest.evaluate(() => document.querySelector('[data-live-load-entries]').textContent), /Duplo · por unidade/);
     assert.equal(tvPanel.headingColor, 'rgb(250, 204, 21)');
+    assert.deepEqual(await guest.evaluate(() => ({
+        indicators: document.querySelectorAll('[data-session-stages], [data-block-label], [data-block-format]').length,
+        label: document.querySelector('[data-wod-label]').textContent,
+        displayed: !document.querySelector('[data-wod-label]').hidden,
+    })), {indicators: 0, label: 'WOD', displayed: true});
+    assert.ok(await coach.evaluate(() => document.querySelector('[data-session-stages]').children.length === 3));
+    for (const [width, height] of [[1366, 768], [1280, 720], [1920, 1080]]) {
+        await guest.resize(width, height);
+        await waitFor(async () => {
+            const layout = await guest.evaluate(browserMeasurements, '[data-view="box-tv"]');
+            return layout.logicalWidth === width && layout.fullyVisible;
+        }, 'layout da TV na resolução piloto');
+        const fit = await guest.evaluate(browserMeasurements, '[data-view="box-tv"]');
+        assert.ok(fit.loadsFit && fit.fullyVisible && fit.scoreFits && !fit.scroll, JSON.stringify(fit));
+        const align = await guest.evaluate(() => {
+            const line = document.querySelector('[data-content-pages] .adaptive-instruction');
+            const row = document.querySelector('.suggested-load-cards');
+            const cards = row.querySelectorAll('[data-load-level]:not([hidden])');
+            const midpoint = rect => (rect.left + rect.right) / 2;
+            const amount = cards[0].querySelector('[data-load-value]');
+            return {
+                line: getComputedStyle(line).textAlign,
+                count: cards.length,
+                offset: midpoint(cards[0].getBoundingClientRect()) - midpoint(row.getBoundingClientRect()),
+                size: parseFloat(getComputedStyle(amount).fontSize),
+            };
+        });
+        assert.equal(align.line, 'center');
+        assert.equal(align.count, 1);
+        assert.ok(Math.abs(align.offset) <= 1 && align.size >= 30, JSON.stringify({width, align}));
+    }
     let previousFont = tvPanel.font;
     for (const [width, height] of [[2560, 1440], [3840, 2160]]) {
         await guest.resize(width, height);
@@ -581,15 +765,96 @@ try {
         assert.deepEqual(scaled.lines, tvPanel.lines);
         previousFont = scaled.font;
     }
+    await tv.visit(publicClass + '/tv', '[data-view="tv"]');
+    await coachCommand('show_standby');
+    await waitFor(async () => await standbyVisible(tv) && await standbyVisible(guest), 'identidade em espera nas duas TVs');
+    await editor.visit(settings, '[data-box-settings]');
+    const invalidSettingsLogo = await editor.evaluate(async () => {
+        const form = document.querySelector('[data-box-settings]');
+        const fields = new FormData(form);
+        fields.set('logo', new File(['inválido'], 'logo.svg', {type: 'image/svg+xml'}));
+        const response = await fetch(form.action, {method: 'POST', body: fields});
+        const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+        return {path: new URL(response.url).pathname, error: page.querySelector('.notice.error')?.textContent ?? ''};
+    });
+    assert.equal(invalidSettingsLogo.path, '/box/settings');
+    assert.match(invalidSettingsLogo.error, /Envie uma imagem PNG, JPG ou WebP\./);
+    async function changeLogo(width) {
+        await editor.evaluate(async width => {
+            const form = document.querySelector('[data-box-settings]');
+            const fields = new FormData(form);
+            if (width) {
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = 30;
+                canvas.getContext('2d').fillRect(0, 0, width, 30);
+                const image = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+                fields.set('logo', new File([image], 'logo-qa.png', {type: 'image/png'}));
+            } else {
+                fields.set('remove_logo', '1');
+            }
+            const response = await fetch(form.action, {method: 'POST', body: fields});
+            if (!response.ok || new URL(response.url).pathname !== '/box/settings') {
+                throw new Error(`As configurações não confirmaram a mudança da logo (HTTP ${response.status}).`);
+            }
+        }, width);
+        for (const display of [tv, guest]) {
+            await waitFor(() => display.evaluate(width => {
+                const logo = document.querySelector('[data-live-logo]');
+                const standbyLogo = document.querySelector('[data-standby-logo]');
+                const fallback = document.querySelector('[data-standby-name]');
+                return width ? !logo.hidden && logo.naturalWidth === width && !standbyLogo.hidden && standbyLogo.naturalWidth === width
+                    : logo.hidden && standbyLogo.hidden && !fallback.hidden && fallback.textContent === 'Box QA TV';
+            }, width), 'atualização da logo na TV aberta');
+        }
+    }
+    await changeLogo(84);
+    await changeLogo(0);
+    await changeLogo(60);
+    await coachCommand('show_workout');
+    await waitFor(async () => !await standbyVisible(tv) && !await standbyVisible(guest), 'retorno ao bloco exibido pelas duas TVs');
     await coachCommand('complete_block');
     assert.equal(await coach.evaluate(() => document.querySelector('[data-session-command="finish"]').textContent.trim()), 'Finalizar aula ✓');
     await coachCommand('finish');
-    await coach.visit(publicClass + '/control', '[data-session-ended]');
+    await waitFor(async () => await guestStatus() === 'ended', 'aula encerrada na TV do Box sem ativar espera');
+    await waitFor(() => coach.evaluate(() => !document.querySelector('[data-session-ended]').hidden), 'controle atualizado após finalizar sem recarregar');
     assert.equal(await coach.evaluate(() => !document.querySelector('[data-session-ended]').hidden && !!document.querySelector('[data-session-ended] a[href$="/coach"]')), true);
     assert.equal(await available('start'), false);
+    assert.equal(await standbyVisible(guest), false);
+    const writesBeforeStandby = coach.mutations.length;
+    await showBoxStandby(coach, true);
+    assert.deepEqual(coach.mutations.slice(writesBeforeStandby), ['/coach/tv-standby']);
+    await waitFor(async () => await guestStatus() === 'standby' && await standbyVisible(tv), 'espera da box após a aula encerrada');
+    for (const display of [guest, tv]) {
+        await display.send('Page.bringToFront');
+        await waitFor(() => display.evaluate(() => {
+            const technique = document.querySelector('[data-standby-technique]');
+            return !technique.hidden && [...technique.children].map(node => node.textContent).join('\n') === 'Técnica do dia\nDeadlift'
+                && document.querySelector('[data-standby-logo]').naturalWidth > 0
+                && /^\d{2}:\d{2}:\d{2}$/.test(document.querySelector('[data-standby-clock]').textContent);
+        }), 'logo, relógio e técnica após a conclusão').catch(async error => {
+            const displayState = await display.evaluate(() => ({
+                view: document.querySelector('[data-session-app]').dataset.view,
+                technique: document.querySelector('[data-standby-technique-title]').textContent,
+                logo: document.querySelector('[data-standby-logo]').naturalWidth,
+                clock: document.querySelector('[data-standby-clock]').textContent,
+            }));
+            throw new Error(`${error.message} ${JSON.stringify(displayState)}`);
+        });
+    }
+    await guest.send('Page.bringToFront');
+    await guest.send('Page.reload');
+    await waitFor(() => guest.evaluate(() => performance.getEntriesByType('navigation')[0]?.type === 'reload'
+        && document.querySelector('[data-view="box-tv"]')?.dataset.tvStatus === 'standby'
+        && document.querySelector('[data-standby-technique-title]')?.textContent === 'Deadlift'), 'preservar espera após recarregar TV com aula encerrada');
+    assert.equal(await tv.evaluate(() => document.querySelector('[data-session-app]').dataset.sessionStatus), 'completed');
+    const nextClassUrl = await coach.evaluate(() => document.querySelector('[data-session-ended] a[href$="/coach"]').href);
+    await coach.visit(nextClassUrl, '[data-box-standby-control]');
+    assert.equal(await boxStandbyLabel(coach), 'Sair da tela de espera');
+    await showBoxStandby(coach, false);
     await coach.send('Page.navigate', {url: 'about:blank'});
-    await waitFor(async () => await guestStatus() === 'ended', 'aula encerrada na TV do Box');
     await waitFor(async () => await guestStatus() === 'waiting', 'retorno à espera da TV do Box');
+    assert.equal(await standbyVisible(guest), false);
     assert.equal(guest.mutations.length, 0);
     await editor.visit(settings, '[data-box-tv-link]');
     assert.equal(await editor.evaluate(() => document.querySelector('[data-tv-online]').textContent), 'TV conectada');
@@ -608,7 +873,8 @@ try {
     assert.equal(await guestStatus(), 'waiting');
     await guest.send('Page.navigate', {url: 'about:blank'});
     await editor.visit(editorUrl, '[data-workout-form]');
-    console.log('Chrome: TV do Box sem cookies, espera, preparação, pausa, retomada após perda de rede, intervalo, troca de etapa, encerramento e revogação.');
+    console.log('Chrome: espera sem sessão nas Aulas de hoje, recarga das duas telas, espera após encerrar e retorno pela lista.');
+    console.log('Chrome: TV do Box sem cookies, preparação, pausa, retomada após perda de rede, intervalo, troca de etapa, encerramento e revogação.');
 
     const cases = [
         {count: 3, format: 'stopwatch', digits: '00:00', settings: {preparation_seconds: 0}},
@@ -701,6 +967,7 @@ try {
                 block.value = 'workout';
                 block.dispatchEvent(new Event('change'));
             });
+            await waitFor(() => editor.evaluate(() => document.querySelector('[data-preview-screen] [data-live-logo]').naturalWidth > 0), 'logo na prévia');
             const preview = await editor.evaluate(browserMeasurements, '[data-preview-screen]');
             assert.equal(preview.logicalWidth, 1920);
             assert.equal(preview.logicalHeight, 1080);
@@ -711,7 +978,8 @@ try {
                 await tv.send('Page.bringToFront');
                 await tv.resize(width, height);
                 await tv.visit(fixture.session + '/tv', '[data-session-app]');
-                await waitFor(() => tv.evaluate(() => !!document.querySelector('[data-session-app]').dataset.contentExcess), 'tipografia da TV').catch(async error => {
+                await waitFor(() => tv.evaluate(() => !!document.querySelector('[data-session-app]').dataset.contentExcess
+                    && document.querySelector('[data-live-logo]').naturalWidth > 0), 'tipografia e logo da TV').catch(async error => {
                     const screen = await tv.evaluate(() => ({visible: !document.hidden, stateUrl: document.querySelector('[data-session-app]').dataset.stateUrl,
                         sync: document.querySelector('[data-sync-status]').textContent}));
                     throw new Error(error.message + ': ' + JSON.stringify({screen, errors}));
@@ -870,7 +1138,6 @@ try {
     await waitFor(async () => (await tv.evaluate(browserMeasurements, '[data-session-app]')).font > fontBefore, 'recalcular sem recarregar a aula');
     const writes = editor.mutations.filter(url => url.startsWith('/sessions/')).length;
     await editor.evaluate(() => {
-        document.querySelector('[data-enable-full-workout]').click();
         document.querySelector('[data-block-toggle="warmup"]').click();
         const warmup = document.querySelector('[data-stage="warmup"] [data-edit-text="title"]');
         warmup.value = 'Aquecimento no rascunho da aula ativa';
@@ -895,6 +1162,112 @@ try {
     assert.ok(['preparing', 'running'].includes(preserved.state));
     assert.equal(preserved.description, liveFixture.lines.join('\n'));
     assert.equal(editor.mutations.filter(url => url.startsWith('/sessions/')).length, writes);
+
+    await coach.visit(liveFixture.control, '[data-view="control"]');
+    await waitFor(async () => await available('show_standby') || await coach.evaluate(() => !document.querySelector('[data-claim-control]').hidden), 'controle da sessão sem técnica');
+    if (!await available('show_standby')) await coach.evaluate(() => document.querySelector('[data-claim-control]').click());
+    await coachCommand('show_standby');
+    await waitFor(() => standbyVisible(tv), 'espera da sessão sem técnica');
+    assert.equal(await tv.evaluate(() => document.querySelector('[data-standby-technique]').hidden), true);
+    await coachCommand('show_workout');
+    await waitFor(async () => !await standbyVisible(tv), 'retorno ao cronômetro da sessão');
+    assert.equal(await tv.evaluate(() => document.querySelector('[data-session-app]').dataset.timerState), 'running');
+
+    await tv.resize(1280, 720);
+    const longTitle = 'Front Squat com Pausa e Progressão da Mobilidade na Posição Frontal para a Técnica de Agachamento com Barra';
+    for (const title of ['Snatch', 'Clean & Jerk', 'Front Squat', longTitle, '   ']) {
+        const session = await editor.evaluate(async title => {
+            const token = document.querySelector('meta[name="csrf-token"]').content;
+            const headers = {Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token};
+            const training_modality_id = document.querySelector('[data-editor-modality]').value;
+            const response = await fetch('/workouts', {method: 'POST', headers, body: JSON.stringify({
+                title: 'Nome do treino', scheduled_for: '2026-11-23', training_modality_id, structure: 'full',
+                editor_mode: 'publish', expected_edit_version: 0, editor_write_id: crypto.randomUUID(),
+                blocks: [
+                    {type: 'skill', title, description: '10 repetições a 60%', timer_type: 'none'},
+                    {type: 'workout', title: 'Nome do WOD', description: '5 burpees', timer_type: 'none'},
+                ],
+            })});
+            if (!response.ok) throw new Error('Falha ao cadastrar a técnica de teste.');
+            const {update_url} = await response.json();
+            const prepared = await fetch(update_url + '/sessions', {method: 'POST', body: new URLSearchParams({_token: token})});
+            const url = prepared.url.replace(/\/control$/, '');
+            const client_id = crypto.randomUUID();
+            const lease = await fetch(url + '/lease', {method: 'POST', headers, body: JSON.stringify({client_id})});
+            const {data} = await lease.json();
+            const activated = await fetch(url + '/commands', {method: 'POST', headers, body: JSON.stringify({
+                client_id, expected_version: data.version, command_id: crypto.randomUUID(), action: 'show_standby',
+            })});
+            if (!activated.ok) throw new Error('Falha ao ativar a espera da técnica de teste.');
+            const {data: standby} = await activated.json();
+            return {url, client_id, version: standby.version};
+        }, title);
+        await tv.visit(session.url + '/tv', '[data-tv-standby-screen]');
+        await waitFor(() => tv.evaluate(() => document.querySelector('[data-view="tv"]').dataset.online === 'true'), 'carregar técnica da sessão');
+        const measured = await tv.evaluate(() => {
+            const technique = document.querySelector('[data-standby-technique]');
+            const title = technique.querySelector('h3');
+            const bounds = technique.getBoundingClientRect();
+            const name = title.getBoundingClientRect();
+            return {
+                hidden: technique.hidden,
+                title: title.textContent,
+                fits: name.left >= bounds.left && name.right <= bounds.right && name.bottom <= bounds.bottom
+                    && title.scrollWidth <= title.clientWidth + 1 && document.scrollingElement.scrollHeight <= innerHeight + 1,
+            };
+        });
+        assert.deepEqual(measured, {hidden: !title.trim(), title: title.trim(), fits: true});
+        await editor.evaluate(async ({url, client_id, version}) => {
+            const token = document.querySelector('meta[name="csrf-token"]').content;
+            const response = await fetch(url + '/commands', {
+                method: 'POST', headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token},
+                body: JSON.stringify({client_id, expected_version: version, command_id: crypto.randomUUID(), action: 'show_workout'}),
+            });
+            if (!response.ok) throw new Error('Falha ao sair da espera da técnica de teste.');
+        }, session);
+    }
+    console.log('Chrome: espera manual com título da técnica, nomes longos, ausência de título, logo, fuso e recarga em 1920×1080, 1366×768 e 1280×720.');
+
+    await editor.send('Page.bringToFront');
+    await waitFor(() => editor.evaluate(() => document.querySelector('[data-save-feedback]').dataset.state === 'saved'), 'rascunho da aula ativa salvo antes de sair');
+    await editor.visit(initial, '[data-workout-form]');
+    await editor.resize(375, 812);
+    await editor.send('Page.bringToFront');
+    await editor.evaluate(() => {
+        const field = document.querySelector('[data-stage="workout"] [data-edit-text="description"]');
+        field.value = '10 burpees';
+        field.dispatchEvent(new Event('input', {bubbles: true}));
+        const modality = document.querySelector('[data-editor-modality]');
+        modality.value = modality.querySelector('[data-slug="hyrox"]').value;
+        modality.dispatchEvent(new Event('change', {bubbles: true}));
+        document.querySelector('[data-open-tv-preview]').click();
+        if (document.querySelector('[data-screen-modality]').textContent !== 'HYROX') throw new Error('A prévia não refletiu a modalidade escolhida.');
+        document.querySelector('[data-close-tv-preview]').click();
+        window.confirm = () => false;
+        document.querySelector('[data-editor-publish]').click();
+    });
+    await waitFor(() => editor.evaluate(() => document.querySelector('[data-save-feedback]').textContent === 'Rascunho salvo.'), 'rascunho simples após cancelar a publicação');
+    assert.equal(await editor.evaluate(() => document.querySelector('[data-save-publication]').textContent), 'Rascunho');
+    await editor.evaluate(() => {
+        window.confirm = () => true;
+        document.querySelector('[data-editor-publish]').click();
+    });
+    await waitFor(() => editor.evaluate(() => document.querySelector('[data-save-feedback]').textContent === 'Treino publicado.'), 'publicação explícita do WOD simples');
+    const simpleWorkout = await editor.evaluate(() => location.href);
+    await editor.visit(simpleWorkout, '[data-workout-form]');
+    assert.equal(await editor.evaluate(() => document.querySelector('[data-stage="workout"] [data-edit-text="description"]').value), '10 burpees');
+    assert.equal(await editor.evaluate(() => document.querySelector('[data-editor-modality]').selectedOptions[0].dataset.slug), 'hyrox');
+    await editor.evaluate(() => {
+        const field = document.querySelector('[data-stage="workout"] [data-edit-text="description"]');
+        field.value = '12 burpees';
+        field.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    await waitFor(() => editor.evaluate(() => document.querySelector('[data-save-publication]').textContent === 'Publicado · rascunho de alterações'), 'rascunho separado da versão publicada');
+    await editor.evaluate(() => {
+        window.confirm = () => true;
+        document.querySelector('[data-editor-publish]').click();
+    });
+    await waitFor(() => editor.evaluate(() => document.querySelector('[data-save-feedback]').textContent === 'Treino publicado.'), 'republicação do WOD simples');
 
     console.log('Chrome: paridade da prévia em Full HD, TV adaptativa 35/65 em Full HD/QHD/4K, 3/8/15/25 linhas, estilos, cargas e aviso seletivo de excesso.');
     assert.deepEqual(errors, []);

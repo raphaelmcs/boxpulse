@@ -19,7 +19,7 @@ class Box extends Model
 
     protected function casts(): array
     {
-        return ['tv_access_token' => 'encrypted'];
+        return ['tv_access_token' => 'encrypted', 'tv_standby' => 'boolean'];
     }
 
     public function modalities(): BelongsToMany

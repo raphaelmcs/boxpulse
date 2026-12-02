@@ -6,6 +6,7 @@ use App\Actions\PrepareWorkoutSession;
 use App\Http\Requests\PrepareClassroomRequest;
 use App\Models\Workout;
 use App\Models\WorkoutSession;
+use App\Support\BoxTvStandby;
 use App\Workouts\ClassroomWorkouts;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,7 +19,7 @@ class ClassroomController extends Controller
     public function index(Request $request, ClassroomWorkouts $classes): View
     {
         Gate::authorize('viewAny', Workout::class);
-        $box = $request->user()->box;
+        $box = $request->user()->box()->firstOrFail();
         $modalities = $box->modalities()->orderBy('training_modalities.id')->get();
         $filter = $request->validate(['modality' => ['nullable', Rule::in($modalities->pluck('slug')->all())]]);
         $ongoing = $classes->activeSessions()->filter(fn ($session) => $session->hasExecutionActivity());
@@ -31,6 +32,7 @@ class ClassroomController extends Controller
             'box' => $box, 'today' => now($box->timezone), 'modalities' => $modalities,
             'workouts' => $query->orderBy('training_modality_id')->orderBy('id')->get(),
             'filter' => $filter['modality'] ?? '', 'ongoing' => $ongoing,
+            'tvStandby' => BoxTvStandby::isActive($box),
         ]);
     }
 

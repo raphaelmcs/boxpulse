@@ -92,7 +92,11 @@ function setupPresentationCheck(check) {
         }
 
         scaleScreen();
-        if (form) setText(title, values.title?.trim() || `Treino de ${boxModality}`);
+        if (form) {
+            const modality = form.querySelector('[data-editor-modality]').selectedOptions[0].dataset.name ?? boxModality;
+            setText(screen.querySelector('[data-screen-modality]'), modality);
+            setText(title, values.title?.trim() || `Treino de ${modality}`);
+        }
         blocks = inputs.map(block => previewTimer(block, defaults, check.dataset.previewPreparation));
 
         // Measure the same board for every block, with the same header and footer. Leave the selected block visible.
@@ -172,7 +176,8 @@ function setupPresentationCheck(check) {
         const stage = [...form.querySelectorAll('[data-stage]')].find(item => item.dataset.stage === blocks[index].block_type);
         if (!stage) return;
         check.close();
-        stage.querySelector('details').open = true;
+        stage.querySelector('[data-block-editor]').open = true;
+        if (result?.loadsFit === false) stage.querySelector('[data-load-editor]').open = true;
         stage.querySelector(result?.loadsFit === false ? '[data-load-analyze]' : '[data-edit-text="description"]').focus();
         stage.scrollIntoView({block: 'center'});
     });

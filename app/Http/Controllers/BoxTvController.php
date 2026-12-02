@@ -26,18 +26,23 @@ class BoxTvController extends Controller
         $box = $request->attributes->get(Box::class);
         $now = CarbonImmutable::now('UTC');
         $session = $read->handle($now);
+        if ($box->tv_standby && ! $session?->tv_standby) {
+            $session = null;
+        }
         $status = match (true) {
+            $box->tv_standby || $session?->tv_standby => 'standby',
             $session?->status === 'active' => $session->timers->firstWhere('position', $session->current_position) ? 'active' : 'unavailable',
             (bool) $session?->finished_at?->greaterThan($now->subSeconds(config('boxpulse.tv_end_seconds'))) => 'ended',
             default => 'waiting',
         };
+        $showsSession = $session !== null && in_array($status, ['active', 'standby'], true);
         $modalities = $status === 'waiting' ? $box->modalities()->limit(2)->pluck('training_modalities.name') : collect();
         $identity = [
             'name' => $box->name,
             'timezone' => $box->timezone,
             'theme' => BoxTheme::variables($box),
             'logo_version' => $box->logo_path ? hash('sha256', $box->logo_path) : null,
-            'modality' => $status === 'active' ? $session->modality_name : ($modalities->count() === 1 ? $modalities->first() : null),
+            'modality' => $showsSession ? $session->modality_name : ($modalities->count() === 1 ? $modalities->first() : null),
         ];
         $tag = hash('sha256', json_encode([$status, $identity, $session?->id, $session?->version], JSON_THROW_ON_ERROR));
         if (in_array('"'.$tag.'"', $request->getETags(), true)) {
@@ -46,7 +51,7 @@ class BoxTvController extends Controller
             $response = response()->json([
                 'status' => $status,
                 'box' => $identity,
-                'data' => $status === 'active' ? (new SessionPresentationResource($session))->resolve($request) : null,
+                'data' => $showsSession ? (new SessionPresentationResource($session))->resolve($request) : null,
             ]);
         }
         BoxTvLink::heartbeat($box);

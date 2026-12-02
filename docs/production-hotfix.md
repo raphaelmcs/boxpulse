@@ -96,3 +96,11 @@ Esses comandos de preparação não foram executados na Hostinger. **Este hotfix
 
 
 Validação final integrada: **284 testes PHP / 3.293 verificações em PHP 8.3 e Sail PHP 8.5; 27 testes JavaScript (16 timers + 11 apresentação). Build Vite, Pint, Composer, compilação Blade e diff check aprovados.**
+
+## Logo da box após a homologação
+
+O cadastro ocultava o erro de validação da logo. Nas configurações, a política de referência da página omite o cabeçalho `Referer`. O redirecionamento de erro usava então a última URL da sessão, que podia ser atualizada por outra aba. Uma falha no disco também podia terminar em HTTP 500. Cadastro e configurações agora voltam ao próprio formulário com o erro, incluindo falhas de gravação. A troca conserva a imagem anterior até a confirmação da transação.
+
+O fluxo multipart com PNG válido funciona no Sail. Para correlacionar essas falhas com o relato da box piloto, confira o status HTTP e o log Laravel no horário da tentativa. Na janela autorizada de produção, confirme também os parâmetros do PHP que atende ao site (`file_uploads`, `upload_max_filesize` de pelo menos 2 MiB e `post_max_size` acima disso para incluir os campos do formulário). Verifique se o PHP consegue gravar no diretório temporário e em `storage/app/public/boxes`. [Configuração PHP no hPanel](https://www.hostinger.com/support/4622479-how-to-change-values-of-php-parameters-in-hostinger/).
+
+Preserve os arquivos e a estrutura em `storage/app/public/boxes` na troca de release. O document root aponta para `public/`. O `.htaccess` bloqueia acesso direto a `/storage/boxes/*` quando há um link simbólico legado. Em servidores com outro mecanismo de roteamento, mantenha essa pasta fora da exposição estática. Na homologação, teste o bloqueio direto e confira a mesma imagem em `/box/logo` com login e na TV com sua credencial.

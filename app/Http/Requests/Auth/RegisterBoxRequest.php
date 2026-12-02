@@ -2,12 +2,15 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Support\BoxLogo;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rules\Password;
 
 class RegisterBoxRequest extends FormRequest
 {
+    protected $redirectRoute = 'register';
+
     public function authorize(): bool
     {
         return $this->user() === null;
@@ -28,7 +31,7 @@ class RegisterBoxRequest extends FormRequest
             'timezone' => ['sometimes', 'required', 'timezone'],
             'primary_color' => ['sometimes', 'required', 'regex:/\A#[0-9a-fA-F]{6}\z/'],
             'secondary_color' => ['sometimes', 'required', 'regex:/\A#[0-9a-fA-F]{6}\z/'],
-            'logo' => ['nullable', 'file', 'image', 'mimes:png,jpg,jpeg,webp', 'extensions:png,jpg,jpeg,webp', 'max:2048', 'dimensions:max_width=8192,max_height=8192'],
+            'logo' => BoxLogo::rules(),
             'box_name' => ['required', 'string', 'max:120'],
             'head_coach_name' => ['required', 'string', 'max:120'],
             'name' => ['required', 'string', 'max:120'],

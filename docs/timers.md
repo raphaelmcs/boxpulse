@@ -118,4 +118,6 @@ Autosave de um treino publicado mantém a revisão utilizada na aula. Após repu
 
 A [TV do Box](tv-do-box.md) também usa `PresentationBoard`, `PollingTransport` e `SessionClock`. As fronteiras temporais passam pelo mesmo `SessionState`, inclusive quando só a TV está consultando o servidor. As leituras condicionais atualizam a âncora do relógio mesmo sem reenviar o snapshot.
 
+**Exibir tela de espera** e **Voltar ao treino** atualizam o modo de exibição da sessão e a versão usada pelo polling. A projeção e a reconciliação temporal continuam com o mesmo snapshot de execução. Se a sessão concluir enquanto a espera está visível, o painel de encerramento oferece **Sair da tela de espera** pelo controle visual da box. Os comandos operacionais seguem bloqueados na aula encerrada.
+
 A [apresentação das cargas V3.1](library-v3-and-class-completion.md#apresentação-das-cargas-v31) posiciona os cards abaixo do cronômetro. A área de exercícios tem medição independente. O painel troca as referências a partir do snapshot da etapa selecionada.

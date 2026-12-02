@@ -140,7 +140,9 @@ class WorkoutLoadAnalyzer
             preg_match('/\b(?:total|carga total)\b/', $phrase) === 1 => 'total',
             preg_match('/\b(?:double|duplo|dois\s+(?:db|kb)|2\s*(?:db|kb))\b/', $phrase) === 1
                 || preg_match('/\b2\s*x\s*'.$number.'(?:\s*\/\s*'.$number.')?\s*(?:kg|lbs?)\b/', $phrase) === 1 => 'double',
-            preg_match('/\b(?:single|individual|unilateral|1\s*(?:db|kb))\b/', $phrase) === 1 => 'single',
+            preg_match('/\b(?:single|individual|unilateral|(?:1|um|one)\s*(?:db|kb|dumbbell|kettlebell))\b/', $phrase) === 1 => 'single',
+            ! $movementReview && $equipment === 'Barbell' => 'total',
+            ! $movementReview && $equipment === 'Dumbbell' && in_array($movement['name'], ['Dumbbell Snatch', 'Alternating Dumbbell Snatch'], true) => 'single',
             default => null,
         };
         $segment = preg_replace('/\b[12]\s*x\s*(?='.$number.'(?:\s*\/\s*'.$number.')?\s*(?:kg|lbs?)\b)/', '', $segment);
